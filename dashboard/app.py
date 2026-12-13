@@ -866,15 +866,35 @@ def _changed():
     st.cache_data.clear()
 
 
-def _run_in_progress() -> int | None:
+def _alive(pid: int) -> bool:
+    """Whether a process is still running. On Windows os.kill would end it, so ask the system instead."""
     import os
+    import sys
 
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)  # query limited information
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # still active
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _run_in_progress() -> int | None:
     try:
         pid = int(RUN_PID.read_text())
-        os.kill(pid, 0)
-        return pid
     except (OSError, ValueError):
         return None
+    return pid if _alive(pid) else None
 
 
 def _start_run(args: list[str], command: str = "run") -> None:

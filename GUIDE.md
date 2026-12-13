@@ -20,6 +20,9 @@ reference for the commands and settings.
 
 ## 1. Setting it up
 
+These steps are for a Mac. For a Windows PC, follow the Windows section of the [README](README.md#windows);
+the rest of this guide applies to both, except that scanned pages are only read on a Mac.
+
 You need a Mac, an internet connection for the set-up, and about 8 GB of free disk space (1 GB for
 the software, the rest for the papers it collects). You do not need an administrator password.
 
