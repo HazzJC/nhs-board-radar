@@ -203,3 +203,34 @@ def test_ranking_and_digest(workspace):
     assert path.exists() and path.parent == settings.DIGEST_DIR
     later = changes(engine, tax, 0, today)  # compared with the ranking just recorded
     assert later["ranked"].moved.fillna(0).eq(0).all()
+
+
+def test_a_rows_own_date_beats_a_month_or_a_future_meeting_named_beside_the_link():
+    past, ahead = date.today() - timedelta(days=40), date.today() + timedelta(days=120)
+    html = f"""<table><tr><td>Thursday {past.day} {past:%B %Y}</td><td><ul>
+          <li><a href="/download_file/view/111/1">Board Pack</a></li>
+          <li><a href="/supplementary">Link to Supplementary Documents - {past:%B %Y}</a></li></ul></td></tr>
+        <tr><td>Thursday {past.day} {past:%B %Y}</td><td><ul>
+          <li><a href="/download_file/view/222/1">Board Pack</a></li>
+          <li>Ratified Minutes (will follow after the {ahead:%B %Y} meeting)</li></ul></td></tr></table>"""
+    cands, _ = parse_listing(html, "https://trust.example/board-meetings", {})
+    assert {c.url[-5:]: c.meeting_date for c in cands} == {"111/1": past, "222/1": past}
+
+
+def test_a_link_that_says_it_is_a_pdf_is_a_document_even_without_an_extension():
+    when = date.today() - timedelta(days=20)
+    html = f"""<ul><li><a href="/media/14334/Board+of+Directors+meeting+papers">Board of Directors meeting papers – {when.day} {when:%B %Y} (PDF 7.44MB)</a></li>
+               <li><a href="/about-us/our-board/board-meetings">Board meetings</a></li>
+               <li><a href="/media/999/photo.jpg">Photo of the board (PDF 1MB)</a></li></ul>"""
+    cands, _ = parse_listing(html, "https://trust.example/about-us/our-board/agenda-and-papers", {})
+    assert [(c.url, c.meeting_date) for c in cands] == [("https://trust.example/media/14334/Board+of+Directors+meeting+papers", when)]
+    assert "PDF" not in cands[0].title and "MB" not in cands[0].title
+
+
+def test_the_finder_offers_the_board_papers_page_not_the_publications_or_governors_page():
+    from paperscraper.finder import _best
+
+    found = {"https://t.example/the-trust/reports-and-publications/": 40, "https://t.example/the-trust/the-board/board-meetings/": 6,
+             "https://t.example/about-us/council-of-governors/": 9}
+    assert _best(found) == [("https://t.example/the-trust/the-board/board-meetings/", 6)]
+    assert _best({"https://t.example/about-us/key-documents/": 5, "https://t.example/news/": 2}) == [("https://t.example/about-us/key-documents/", 5)]

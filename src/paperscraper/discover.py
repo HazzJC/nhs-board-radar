@@ -17,7 +17,7 @@ from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from . import settings
-from .dates import combine_with_year, date_from_url, parse_date, parse_day_month, publication_date, title_hint, too_far_ahead
+from .dates import combine_with_year, date_from_url, parse_date, parse_day_month, parse_full_date, publication_date, title_hint, too_far_ahead
 from .doctypes import BOARD, PUBLICATIONS, load_doctypes
 from .http import Blocked, Fetcher, FetchError
 from .models import Document, Source, utcnow
@@ -43,9 +43,11 @@ SKIP_LINK = re.compile(
 _VOLATILE = re.compile(r"(?<=[?&])refresh=[0-9a-f]+&?|[?&]refresh=[0-9a-f]+$", re.IGNORECASE)
 BOARDISH = re.compile(r"board|papers|meeting|agenda|minutes|governing|20\d{2}", re.IGNORECASE)
 BOARD_PAGE = re.compile(r"board[- ]?(papers|meetings?)|meetings?[- ]and[- ]papers|governing[- ]body|committee", re.IGNORECASE)
-PAGER = re.compile(r"[?&](paged|page|pg|p)=\d+|/page/\d+/?$", re.IGNORECASE)
+PAGER = re.compile(r"[?&](paged|page|page_no|pageno|pagenum|pg|p)=\d+|/page/\d+/?$", re.IGNORECASE)
 # Site sections a board-paper listing should never wander into, however board-like a link looks.
 OFF_TOPIC_PAGE = re.compile(r"/(polic(y|ies)|procedures?|vacanc\w+|jobs?|news|events?|leaflets?|services?)(/|$)", re.IGNORECASE)
+# Links to files with no extension in the address often say what they are: "Board papers (PDF 7.4MB)".
+SIZED_DOC = re.compile(r"[(\[]\s*(?:pdf|docx?|word)\b[^)\]]{0,25}[)\]]|\b(?:pdf|docx?)[\s,:-]*\d+(?:\.\d+)?\s?[km]b\b", re.IGNORECASE)
 NON_PAGE = re.compile(r"\.(jpe?g|png|gif|svg|zip|xlsx?|pptx?|mp[34]|ics|csv)(?:$|\?)", re.IGNORECASE)
 
 _SIZE = re.compile(r"\(?\[?\s*(?:pdf|docx?|word)?[,\s]*\d+(?:\.\d+)?\s?(?:kb|mb|gb)\s*\]?\)?", re.IGNORECASE)
@@ -110,7 +112,9 @@ def _listed_date(a, link_text: str, url: str) -> tuple[date | None, str | None]:
         return d, "link"
     # Enclosing rows, list items or blocks, working outwards while they are still small enough to be
     # about this one meeting. Nested lists put the date on an outer item and the link on an inner one.
-    row_text = ""
+    # A date that names its day wins over a bare "July 2026" nearer the link, and a date well ahead
+    # ("minutes will follow after the January meeting") is passed over while anything else is in reach.
+    row_text, month_only, ahead = "", None, None
     for depth, parent in enumerate(a.parents):
         if depth >= 7 or parent.name in ("body", "main", "table", "tbody"):
             break
@@ -118,11 +122,18 @@ def _listed_date(a, link_text: str, url: str) -> tuple[date | None, str | None]:
         if len(text) > 400:
             break
         row_text = text
-        d = parse_date(text)
-        if d:
+        d = parse_full_date(text)
+        if d and not too_far_ahead(d):
             return d, "context"
+        loose = d or parse_date(text)
+        if loose and too_far_ahead(loose):
+            ahead = ahead or loose
+        elif loose and month_only is None:
+            month_only = loose
         if parent.name in ("tr", "article"):
             break
+    if month_only or ahead:
+        return month_only or ahead, "context"
     heading = None
     for i, h in enumerate(a.find_all_previous(_HEADINGS)):
         if i >= 12:
@@ -210,6 +221,9 @@ def parse_listing(html: str, base_url: str, options: dict | None = None) -> tupl
         text = _clean(a.get_text(" "))
         haystack = f"{text} {url}"
         is_doc = bool(DOC_EXT.search(url) or DOC_PLATFORM.search(url))
+        if not is_doc and SIZED_DOC.search(text) and parts.netloc == urlsplit(base_url).netloc and not NON_PAGE.search(url):
+            is_doc, text = True, _clean(SIZED_DOC.sub("", text)).rstrip(" (-–")
+            haystack = f"{text} {url}"
         if options.get("link_only") and include and include.search(haystack):
             is_doc = True
         if is_doc:
@@ -237,7 +251,7 @@ def parse_listing(html: str, base_url: str, options: dict | None = None) -> tupl
                 continue
             d, src = _find_date(a, text, url)
             kind = classify(f"{title} {_title_from_url(url)}")
-            if d and re.match(r"(download|view|read|click|open)\b", title, re.IGNORECASE):  # "Download the papers"
+            if d and re.match(r"(download|view|read|click|open|go to|see|access)\b", title, re.IGNORECASE):  # "Download the papers"
                 title = f"Board {'papers' if kind in ('pack', 'item') else kind} {d.day} {d:%B %Y}"
             elif len(re.sub(r"[^a-z]", "", _DATEISH.sub("", title.lower()))) < 4:  # the link text is only a date
                 title = f"Board {'papers' if kind in ('pack', 'item') else kind} {title}"

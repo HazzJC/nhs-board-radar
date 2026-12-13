@@ -244,7 +244,10 @@ def registry_add(
     with session() as s:
         registry.sync_registry(s)
     typer.echo(f"Added {row['ods_code']} {row['name']} ({row['status']}) with {len(urls)} listing page(s)")
-    if not urls:
+    if not row["website"]:
+        typer.secho(f"  The NHS directory has no website for it. Run again with --website https://..., or `papers registry add {row['ods_code']} "
+                    "--listing <page>` if you know the board papers page.", fg=typer.colors.YELLOW)
+    elif not urls:
         typer.secho("  No listing page found: add one in config/sources.yaml or the dashboard's Manage page.", fg=typer.colors.YELLOW)
 
 
@@ -428,6 +431,25 @@ def analyse(org: list[str] | None = typer.Option(None, "--org", "-o")):
         log.finish()
         (settings.DATA_DIR / "themes-changed").unlink(missing_ok=True)
         typer.echo(f"Re-analysed {log.counts.get('analysed', 0)} papers")
+
+
+@app.command()
+def rebuild(workers: int = typer.Option(settings.ANALYSE_WORKERS, help="Processes reading documents at once")):
+    """Rebuild the database from the documents filed in data/corpus. Use when the database is lost or damaged."""
+    settings.ensure_dirs()
+    with session() as s:
+        registry.sync_registry(s)
+        log = RunLog(s, "rebuild")
+        out = corpus.restore_documents(s)
+        typer.echo(f"{out['restored']} documents restored from the corpus, {out['already']} already recorded, "
+                   f"{out['unknown_organisation']} for organisations not in the list, {out['unreadable']} unreadable.")
+        codes = sorted({code for (code,) in s.query(Document.ods_code).filter(Document.status.in_(["fetched", "extracted"]))})
+        with ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
+            for done in pool.map(_process_job, codes, [log.run_id] * len(codes)):
+                log.add("analysed", done["analysed"])
+        log.finish()
+    typer.echo(f"Read and tagged {log.counts.get('analysed', 0)} documents. Next: `papers national` for the published figures, "
+               "then `papers run` to pick up anything new.")
 
 
 @app.command()

@@ -308,15 +308,14 @@ QKK:
 QWE:
   name: NHS South West London ICB
   listings:
-  - url: https://www.southwestlondon.icb.nhs.uk/publications/?type=board-papers
-    follow: publications/board-papers
-    render: true
+  - url: https://www.southwestlondon.icb.nhs.uk/events/?cat=board-meetings
   - url: https://www.southwestlondon.icb.nhs.uk/publications/
     type: publications
   - url: https://www.southwestlondon.icb.nhs.uk/publications/joint-forward-plan/
     type: publications
   checked: '2026-11-16'
-  notes: Papers sit on a page per meeting that needs a browser. Newest on the site at 2026-11-16 was January 2026.
+  notes: Board papers are linked from a page per meeting under Events (checked 2026-12-13). Clustered with South East London ICB since 2 November 2026; the two remain separate boards.
+  verified: true
 QF7:
   name: NHS South Yorkshire ICB
   listings:
@@ -605,8 +604,9 @@ RW4:
   - url: https://www.merseycare.nhs.uk/board-papers
   - url: https://www.merseycare.nhs.uk/publications
     type: publications
-  notes: 'Checked automatically: every listing returns current documents.'
+  notes: Board packs are in a table on the board meetings page, one row per meeting (checked 2026-12-13).
   checked: '2026-11-16'
+  verified: true
 RRE:
   name: Midlands Partnership NHS Foundation Trust
   listings:

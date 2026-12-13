@@ -233,6 +233,7 @@ They are the project's working names, kept so that settings and scripts do not c
 | Many "Pages without text" | The papers are scans. On a Mac run `uv run papers ocr`; on Windows and Linux scanned pages cannot be read |
 | Certificate or SSL errors on an office network | The tool uses the system's trusted certificates. Ask IT to install the network's inspection certificate; do not turn verification off |
 | `playwright install` fails | The tool still works. A few sites that build their pages with JavaScript are skipped until it succeeds |
+| The dashboard is suddenly empty, or `data/paperscraper.db` was deleted | Run `uv run papers rebuild`, then `uv run papers national` and `uv run papers run`. The papers in `data/corpus/` are enough to rebuild everything except the history of rank movements and of which signals were new when |
 | "database is locked" | Two collections are running at once. Wait for one to finish |
 | A red error box on a dashboard page | Refresh the browser. If it returns, [open an issue](https://github.com/HazzJC/nhs-board-radar/issues) with the text of the box |
 | Running out of disk space | `data/backups` and `data/set-aside` can be emptied safely |
@@ -247,8 +248,9 @@ Treat the output as a way to find passages worth reading, not as a complete reco
 **Papers it does not have**
 
 - Sites that refuse automated access are left alone; their papers have to be saved by hand.
+- Sites change their bot protection without notice. In December 2026 several trusts and NHS Digital began refusing the tool; it tries each once per run and resumes by itself if they relent. National figures fall back on the last copy downloaded.
 - Boards that meet jointly sometimes publish on another organisation's site, where the tool is not looking.
-  In a check in November 2026, 79 of the 83 shipped organisations had a board paper from the last three months.
+  In a check in December 2026, 80 of the 83 shipped organisations had a board paper from the last three months.
 - NHS websites are reorganised often. A moved page is looked for automatically after two failed runs, not always successfully.
 - Only the last three months of board papers are collected on each run, and the newest one to three of each other kind of document.
 - Private board sessions and papers marked "to follow" are never published, so never collected.
@@ -317,6 +319,7 @@ stopped and re-running never downloads the same paper twice.
 | `papers national` | Downloads the latest release of each dataset in `config/national.yaml` and loads organisation-level figures. `-d oaps` for one |
 | `papers digest` | Writes the "what changed" summary for the last 7 days (`--days`) to `data/digests/` and records today's priority ranking |
 | `papers tidy` | Re-applies the current document-type and date rules to everything already collected. Run after editing `config/document_types.yaml` |
+| `papers rebuild` | Rebuilds the database from the documents filed in `data/corpus/`. Use when the database is lost or damaged; follow it with `papers national` and `papers run` |
 | `papers ocr` | Re-reads collected documents that have pages with no text, using the Mac's text recognition |
 | `papers signals` | Rebuilds every organisation's signals after a rule change |
 | `papers status` | Coverage table. `--problems` shows only organisations needing attention |

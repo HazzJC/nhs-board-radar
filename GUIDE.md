@@ -104,7 +104,7 @@ Each collection does five things, in order, for every organisation:
 | Folder | Contents |
 |---|---|
 | `data/corpus` | The original documents and their text, one folder per organisation and meeting |
-| `data/paperscraper.db` | The database behind the dashboard |
+| `data/paperscraper.db` | The database behind the dashboard. It can be rebuilt from `data/corpus` if lost |
 | `data/national` | National datasets downloaded from NHS England |
 | `data/digests` | The weekly written summaries |
 | `data/exports` | CRM spreadsheets |
@@ -225,12 +225,13 @@ reasons.
 
 **Papers it does not have**
 
-- **Sites that refuse automated visits.** Cheshire and Wirral Partnership does. The tool does not
+- **Sites that refuse automated visits.** Cheshire and Wirral Partnership always has, and in December 2026
+  several more trusts and NHS Digital started to. The tool asks each once per run and carries on by itself if
+  they relent; national figures fall back on the last copy downloaded. The tool does not
   try to get round this; its papers have to be saved by hand (section 7).
 - **Papers published somewhere unexpected.** Boards that meet jointly sometimes publish on another
-  organisation's site or a partnership site. When checked in November 2026, 79 of 83 organisations
-  had a board paper from the last three months; Mersey Care, South East London and South West London
-  showed nothing recent on the pages the tool reads.
+  organisation's site or a partnership site. When checked in December 2026, 80 of 83 organisations
+  had a board paper from the last three months.
 - **Pages that move.** NHS websites are reorganised often. A page that stops working shows on
   Coverage and health; the tool tries to find the new one after repeated failures but does not always
   succeed.
@@ -293,7 +294,8 @@ reasons.
 | An organisation shows no recent papers | Coverage and health shows why. If its page moved: Manage, Edit organisation, **Find automatically**, then **Test listings**, then **Save** |
 | A site is "Blocked" | Download its papers yourself in a browser, put the files in `data/inbox/` inside a folder named with the organisation's code (shown on its page, for example `RXA`), then ask a technical colleague to run `uv run papers ingest` |
 | A page shows a red error box | Press Refresh in the browser. If it returns, copy the text of the box to whoever maintains the code |
-| The Mac is running out of space | The `data/backups` and `data/set-aside` folders can be emptied safely |
+| The Mac is running out of space | The `data/backups` and `data/set-aside` folders can be emptied safely. Do not delete `data/paperscraper.db` or `data/corpus`, and exclude the project folder from any disk clean-up app |
+| The dashboard is suddenly empty and the papers were collected before | The database file has been lost. Ask a technical colleague to run `uv run papers rebuild`, then `uv run papers national` and `uv run papers run`. It takes about 20 minutes and rebuilds everything from the saved papers |
 
 ## 8. For whoever maintains the code
 

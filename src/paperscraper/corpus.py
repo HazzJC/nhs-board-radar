@@ -322,3 +322,43 @@ def file_source(staged: Path, doc: Document) -> None:
     folder = doc_dir(doc)
     folder.mkdir(parents=True, exist_ok=True)
     shutil.move(str(staged), folder / f"source.{doc.file_ext}")
+
+
+def restore_documents(session) -> dict:
+    """Put back the database record of every document filed in the corpus, from its metadata.json.
+    For when the database has been lost or damaged: the documents come back marked as fetched, so the
+    next step reads and tags them again from the filed copies. Documents already recorded are left alone."""
+    out = {"restored": 0, "already": 0, "unknown_organisation": 0, "unreadable": 0}
+    known = {code for (code,) in session.query(Organisation.ods_code)}
+    have_ids = {i for (i,) in session.query(Document.id)}
+    have_urls = {(c, u) for c, u in session.query(Document.ods_code, Document.url)}
+    for path in sorted(settings.CORPUS_DIR.glob("*/*/metadata.json")):
+        try:
+            m = json.loads(path.read_text())
+            code, url = m["organisation"]["ods_code"], m["source_url"]
+            source = path.parent / m["files"]["source"]
+            if not source.exists():
+                raise FileNotFoundError(source)
+        except Exception:
+            out["unreadable"] += 1
+            continue
+        if code not in known:
+            out["unknown_organisation"] += 1
+            continue
+        if m.get("document_id") in have_ids or (code, url) in have_urls:
+            out["already"] += 1
+            continue
+        fetched = datetime.fromisoformat(m["fetched_at"]) if m.get("fetched_at") else None
+        doc = Document(
+            id=m.get("document_id"), ods_code=code, url=url, listing_url=m.get("listing_url"), title=m["title"][:400],
+            kind=m.get("kind") or "other", doc_type=m.get("doc_type") or "board",
+            meeting_date=date.fromisoformat(m["meeting_date"]) if m.get("meeting_date") else None, date_source=m.get("meeting_date_from"),
+            status="fetched", sha256=m.get("sha256"), bytes=m.get("bytes"), file_ext=source.suffix.lstrip("."), version=m.get("version") or 1,
+            path=str(path.parent.relative_to(settings.CORPUS_DIR)), page_count=m.get("page_count"), ocr_pages=m.get("pages_without_text"),
+            fetched_at=fetched, **({"first_seen": fetched} if fetched else {}))
+        session.add(doc)
+        have_ids.add(doc.id)
+        have_urls.add((code, url))
+        out["restored"] += 1
+    session.commit()
+    return out

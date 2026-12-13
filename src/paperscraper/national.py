@@ -304,7 +304,8 @@ def fetch_dataset(session, fetcher: Fetcher, key: str, cfg: dict, load: bool = T
     try:
         url, text, release, release_url = find_file(fetcher, cfg)
     except (Blocked, FetchError) as e:
-        return Result(key, f"not fetched: {e}", True)
+        kept = use_local_copy(session, key, cfg, load, reload)
+        return Result(key, f"not fetched: {e}" + (f"; {kept}" if kept else ""), True)
     have = session.query(NationalFile).filter_by(dataset=key, url=url).first()
     if have and (settings.NATIONAL_DIR / have.path).exists():
         message = f"already up to date ({have.release or Path(have.path).name})"
@@ -342,6 +343,35 @@ def fetch_dataset(session, fetcher: Fetcher, key: str, cfg: dict, load: bool = T
             return Result(key, f"{message}; figures could not be read: {e}", True)
     session.commit()
     return Result(key, message)
+
+
+def use_local_copy(session, key: str, cfg: dict, load: bool = True, reload: bool = False) -> str | None:
+    """When the publisher cannot be reached, fall back on the newest file already in data/national/:
+    record it if the database has lost track of it, and load its figures if they are not loaded."""
+    sidecars = sorted((settings.NATIONAL_DIR / key).glob("*/*.metadata.json"))
+    if not sidecars:
+        return None
+    meta = json.loads(sidecars[-1].read_text())
+    path = sidecars[-1].with_name(sidecars[-1].name.removesuffix(".metadata.json"))
+    if not path.exists():
+        return None
+    rec = session.query(NationalFile).filter_by(dataset=key, url=meta["source_url"]).first()
+    if rec is None:
+        rec = NationalFile(dataset=key, url=meta["source_url"], release=meta.get("release"), release_url=meta.get("release_page"),
+                           path=str(path.relative_to(settings.NATIONAL_DIR)), sha256=meta.get("sha256"), bytes=meta.get("bytes"),
+                           fetched_at=datetime.fromisoformat(meta["fetched_at"]) if meta.get("fetched_at") else utcnow())
+        session.add(rec)
+        session.flush()
+    message = f"using the copy downloaded on {path.parent.name}"
+    if load and cfg.get("load") and (reload or not rec.rows_loaded):
+        try:
+            rec.rows_loaded = load_metrics(session, key, cfg, path, rec.id, rec.release)
+            message += f", {rec.rows_loaded:,} figures loaded"
+        except Exception as e:
+            session.rollback()
+            return f"{message}; figures could not be read: {e}"
+    session.commit()
+    return message
 
 
 def fetch_all(session, fetcher: Fetcher, only: list[str] | None = None, load: bool = True, reload: bool = False):

@@ -48,6 +48,20 @@ def parse_date(text: str | None, today: date | None = None) -> date | None:
     """First plausible full date in the text, UK day-first. Month-only dates resolve to the 1st."""
     if not text:
         return None
+    full = parse_full_date(text, today)
+    if full:
+        return full
+    m = _MY_WORDS.search(text)
+    if m:
+        key = m.group(1).lower()
+        return _mk(int(m.group(2)), MONTHS[key[:4] if key[:4] in MONTHS else key[:3]], 1, today)
+    return None
+
+
+def parse_full_date(text: str | None, today: date | None = None) -> date | None:
+    """First plausible date in the text that names its day, UK day-first."""
+    if not text:
+        return None
     for rx, order in ((_DMY_WORDS, "dmy_w"), (_MDY_WORDS, "mdy_w"), (_YMD, "ymd"), (_DMY_NUM, "dmy")):
         for m in rx.finditer(text):
             a, b, c = m.groups()
@@ -61,10 +75,6 @@ def parse_date(text: str | None, today: date | None = None) -> date | None:
                 out = _mk(int(c), int(b), int(a), today)
             if out:
                 return out
-    m = _MY_WORDS.search(text)
-    if m:
-        key = m.group(1).lower()
-        return _mk(int(m.group(2)), MONTHS[key[:4] if key[:4] in MONTHS else key[:3]], 1, today)
     return None
 
 

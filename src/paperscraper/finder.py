@@ -17,9 +17,11 @@ from .discover import NON_PAGE, parse_listing
 from .http import Blocked, Fetcher, FetchError
 
 STRONG = re.compile(r"board[- ]?(of[- ]directors[- ]?)?(papers|meetings?)|meetings?[- ]and[- ]papers|papers[- ]and[- ]minutes|"
-                    r"trust[- ]?board|governing[- ]body|icb[- ]board|board[- ]in[- ]public|public[- ]board", re.IGNORECASE)
+                    r"trust[- ]?board|governing[- ]body|icb[- ]board|board[- ]in[- ]public|public[- ]board|agendas?[- ]and[- ]papers", re.IGNORECASE)
+# Pages that lead to the board's papers without holding them: followed one more step when nothing has been found yet.
+HUB = re.compile(r"board[- ]of[- ]directors|our[- ]board|the[- ]board|how[- ]we[- ]are[- ]run|governance", re.IGNORECASE)
 ROUTE = re.compile(r"about|who[- ]we[- ]are|board|governance|corporate|publications|meetings|how[- ]we[- ]work|our[- ]trust|"
-                   r"key[- ]documents", re.IGNORECASE)
+                   r"key[- ]documents|how[- ]we[- ]are[- ]run", re.IGNORECASE)
 PAPERISH = re.compile(r"board|agenda|papers|minutes|pack|bundle", re.IGNORECASE)
 
 
@@ -77,8 +79,9 @@ def find_listing(fetcher: Fetcher, website: str, max_pages: int = 14) -> list[tu
             # A page-per-meeting index has few documents itself but many meeting pages.
             results[final_url] = papers + (len(pages) if on_topic else 0)
         strong_here = [u for u in _rank(_links(html, final_url), STRONG, 4) if u.rstrip("/") not in visited]
-        if strong_here and not second_hop_done:
-            queue = strong_here + queue
+        if not second_hop_done:
+            hubs = [] if results else [u for u in _rank(_links(html, final_url), HUB, 2) if u.rstrip("/") not in visited and u not in strong_here]
+            queue = strong_here + hubs + queue
             second_hop_done = len(results) > 0
     # A page for one meeting is not the listing: use the index it sits under, so later meetings are found.
     for url in list(results):
@@ -95,7 +98,23 @@ def find_listing(fetcher: Fetcher, website: str, max_pages: int = 14) -> list[tu
                 continue
             index = final_url
         results[index] = results.get(index, 0) + results.pop(url) + 1
-    return sorted(results.items(), key=lambda kv: -kv[1])
+    return _best(results)
+
+
+# Pages that hold documents but are not where a board publishes its papers.
+_SIDE_PAGE = re.compile(r"governor|publication|reports?(?:[-/]|$)|strateg|meet[- ]our|members|register|archive", re.IGNORECASE)
+
+
+def _best(results: dict[str, int]) -> list[tuple[str, int]]:
+    """Board-paper pages first. Publications, governors' and archive pages are only offered when nothing
+    better was found, because saving one as a board listing files its documents as board papers."""
+    def proper(url: str) -> bool:
+        path = urlsplit(url).path
+        return bool(STRONG.search(path)) and not _SIDE_PAGE.search(path)
+
+    ranked = sorted(results.items(), key=lambda kv: (not proper(kv[0]), -kv[1]))
+    good = [r for r in ranked if proper(r[0])]
+    return good or ranked[:1]
 
 
 _ONE_MEETING = re.compile(
@@ -144,4 +163,20 @@ def find_publications(fetcher: Fetcher, website: str, max_pages: int = 10) -> li
         if hops < 2:  # look one level further from the first couple of hub pages
             hops += 1
             queue += [u for u in _rank(_links(html, final_url), routes, 4) if u.rstrip("/") not in visited]
-    return sorted(results.items(), key=lambda kv: -kv[1])
+    return _best(results)
+
+
+# Pages that hold documents but are not where a board publishes its papers.
+_SIDE_PAGE = re.compile(r"governor|publication|reports?(?:[-/]|$)|strateg|meet[- ]our|members|register|archive", re.IGNORECASE)
+
+
+def _best(results: dict[str, int]) -> list[tuple[str, int]]:
+    """Board-paper pages first. Publications, governors' and archive pages are only offered when nothing
+    better was found, because saving one as a board listing files its documents as board papers."""
+    def proper(url: str) -> bool:
+        path = urlsplit(url).path
+        return bool(STRONG.search(path)) and not _SIDE_PAGE.search(path)
+
+    ranked = sorted(results.items(), key=lambda kv: (not proper(kv[0]), -kv[1]))
+    good = [r for r in ranked if proper(r[0])]
+    return good or ranked[:1]
