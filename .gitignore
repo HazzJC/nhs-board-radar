@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Local tool settings
+.claude/
+
+# Private themes: used instead of config/taxonomy.yaml when present
+config/*.local.yaml
