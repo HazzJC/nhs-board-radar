@@ -1,6 +1,6 @@
 # Tests every change on Windows and Linux, builds the two downloads, and installs and opens the Windows one on a
-# clean machine. Pushing a tag such as v1.0.0 also puts them in a draft release, to be published by hand once mac.yml
-# has passed. The Mac checks are separate because GitHub sometimes has no Mac free, which should not hold this up.
+# clean machine. Pushing a tag such as v1.0.0 also puts them in a draft release. The Mac download is only zipped here:
+# before publishing, unzip it on a Mac and run packaging/open_and_check.py on the folder.
 name: Test and build
 
 on:
@@ -69,7 +69,7 @@ jobs:
         with: { name: windows, path: dist/*.exe, if-no-files-found: error }
 
   mac-download:
-    runs-on: ubuntu-latest  # it is only a zip of the files; mac.yml opens it on a Mac
+    runs-on: ubuntu-latest  # it is only a zip of the files, checked on a Mac by hand
     steps:
       - uses: actions/checkout@v4
       - run: |
