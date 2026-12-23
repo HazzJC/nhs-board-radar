@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Local tool settings
+.claude/
+
+# Your own themes, flags and notes: used instead of the files in config/ when present
+private/
+config/*.local.yaml

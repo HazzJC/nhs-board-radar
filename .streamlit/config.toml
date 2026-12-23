@@ -1,0 +1,9 @@
+[theme]
+primaryColor = "#2a78d6"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# Skip the "Email:" question Streamlit asks on a new computer: it holds up the first start.
+showEmailPrompt = false
