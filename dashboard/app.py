@@ -5,14 +5,15 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, timedelta
+from html import escape
 from itertools import pairwise
+from pathlib import Path
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 from sqlalchemy import text
 
-from paperscraper import history, pipeline, registry, schedule, settings, storage
+from paperscraper import charts, history, pipeline, registry, schedule, settings, storage, tracking
 from paperscraper import search as find
 from paperscraper.analyse import load_taxonomy
 from paperscraper.db import get_engine, session
@@ -21,34 +22,56 @@ from paperscraper.export import SCORE_SQL, crm_rows, theme_scores
 from paperscraper.priority import priorities
 from paperscraper.signals import named_directly, signal_colours, signal_labels
 
-st.set_page_config(page_title="Board paper intelligence", layout="wide")
+STATIC = Path(__file__).parent / "static"
+st.set_page_config(page_title="NHS Board Radar", page_icon=str(STATIC / "icon.svg"), layout="wide")
+st.logo(str(STATIC / "logo-dark.svg"), size="large", icon_image=str(STATIC / "icon.svg"))
+charts.use(dark=st.context.theme.type == "dark")
+st.html("""<style>
+[data-testid="stMainBlockContainer"] {max-width: 1360px; padding-top: 2.6rem; padding-bottom: 4rem}
+[data-testid="stSidebarHeader"] img {height: 2.9rem}
+h1 {letter-spacing: -0.02em; padding-bottom: 0.1rem !important}
+h2, h3 {letter-spacing: -0.01em}
+.note {margin: 0 0 0.4rem; font-size: 1.05rem; line-height: 1.5; opacity: 0.75; max-width: 62rem}
+.note a {color: inherit}
+[data-testid="stMetric"] {background: var(--secondary-background-color)}
+[data-testid="stMetricLabel"] {opacity: 0.75}
+[data-testid="stMetricDelta"] {background: none !important; padding: 0 !important; opacity: 0.8; font-weight: 400}
+.quote {margin: 0; padding: 0.1rem 0 0.1rem 0.8rem; border-left: 3px solid #ffb020; line-height: 1.5; font-size: 0.95rem}
+.quote mark {background: rgba(255, 176, 32, 0.32); color: inherit; padding: 0 0.15em; border-radius: 3px; font-weight: 600}
+.score {text-align: right; line-height: 1.1; white-space: nowrap}
+.score b {font-size: 1.35rem; font-weight: 650}
+.score span {font-size: 0.78rem; opacity: 0.6; margin-left: 0.25rem}
+[data-testid="stBaseButton-tertiary"] p {font-weight: 650; font-size: 1.05rem; text-align: left}
+.why {margin: 0.2rem 0; line-height: 1.55}
+.chip {display: inline-block; font-size: 0.78rem; font-weight: 600; line-height: 1.5; padding: 0 0.5em; margin-right: 0.5em; border-radius: 5px; white-space: nowrap}
+.chip.violet {background: rgba(106, 76, 226, 0.13); color: light-dark(#5636c9, #b9adf7)}
+.chip.green {background: rgba(0, 138, 23, 0.12); color: light-dark(#006c10, #6fd07a)}
+.chip.blue {background: rgba(37, 125, 224, 0.13); color: light-dark(#1757ac, #8dc0f6)}
+.chip.orange {background: rgba(244, 114, 48, 0.15); color: light-dark(#a8420d, #f5a77f)}
+.why + .quote {margin-top: 0.6rem}
+@media (max-width: 1150px) {
+  [class*="st-key-split_"] > div > [data-testid="stHorizontalBlock"], [class*="st-key-split_"] > [data-testid="stHorizontalBlock"] {flex-wrap: wrap}
+  [class*="st-key-split_"] > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+  [class*="st-key-split_"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {min-width: 100%}
+  [class*="st-key-tiles_"] [data-testid="stHorizontalBlock"] {flex-wrap: wrap}
+  [class*="st-key-tiles_"] [data-testid="stColumn"] {min-width: calc(50% - 1rem)}
+}
+.key {display: flex; gap: 1.2rem; font-size: 0.87rem; opacity: 0.85}
+.dot {display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.45em}
+.meta {margin-top: 0.6rem; font-size: 0.87rem; opacity: 0.72}
+.meta a {color: inherit}
+</style>""")
 
-BLUE, GRID, MUTED, ACCENT, SURFACE, EMPTY = "#2a78d6", "#e1e0d9", "#898781", "#c2410c", "#fcfcfb", "#e9e8e2"
-SEQ = ["#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"]
 ENGINE = get_engine()
 TAX = load_taxonomy()
 LABEL = {k: t.label for k, t in TAX.themes.items()}
 SIGNAL_NAMES = signal_labels(TAX)
+KIND_OF = {name: key for key, name in SIGNAL_NAMES.items()}
 DOCTYPES = load_doctypes()
 PERIODS = {3: "Last 3 months", 6: "Last 6 months", 12: "Last 12 months", 24: "Last 2 years", 0: "All time"}
 # Signal labels are coloured by what they are about: a name being followed, an opening, a change, or a pressure.
 SIGNAL_COLOURS = signal_colours(TAX)
 SIGNAL_COLOUR = dict(zip(SIGNAL_NAMES, SIGNAL_COLOURS))
-
-
-def _theme():
-    return {
-        "config": {
-            "view": {"stroke": None},
-            "axis": {"gridColor": GRID, "domainColor": "#c3c2b7", "tickColor": "#c3c2b7", "labelColor": MUTED,
-                     "titleColor": MUTED, "labelFontSize": 11, "titleFontSize": 11},
-            "bar": {"cornerRadiusEnd": 4},
-            "line": {"strokeWidth": 2},
-        }
-    }
-
-
-alt.theme.register("papers", enable=True)(_theme)
 
 
 @st.cache_data(ttl=300)
@@ -83,9 +106,8 @@ def monthly(doc_types: tuple[str, ...], months: int = 6) -> dict[str, list[int]]
 
 # ----------------------------------------------------------------------------------- filters --
 def sidebar_filters() -> None:
-    """One set of filters, shown under the page list and applied on every page."""
+    """One set of filters under the page list, on the pages they apply to."""
     sb = st.sidebar
-    sb.caption("Filters")
     types = q("SELECT DISTINCT org_type FROM organisations WHERE status = 'active' ORDER BY 1").org_type.tolist()
     sb.selectbox("Organisation type", ["All"] + types, key="f_type",
                  format_func=lambda t: "All organisations" if t == "All" else settings.org_type_label(t) + "s")
@@ -145,18 +167,8 @@ def nav() -> int:
 
 
 def open_org(code: str, theme: str | None = None) -> None:
-    st.session_state.update(org=code, org_theme=theme, nav=nav() + 1)
+    st.session_state.update(org=code, org_theme=theme, nav=nav() + 1, org_view="Evidence" if theme else "Overview")
     st.switch_page(ORG_PAGE)
-
-
-def clickable(view: pd.DataFrame, codes: pd.Series, key: str, themes: pd.Series | None = None, **kw) -> None:
-    """A table whose rows open the organisation they belong to."""
-    ev = st.dataframe(view, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
-                      key=f"{key}_{nav()}", **kw)
-    rows = ev.selection.rows
-    if rows:
-        theme = themes.iloc[rows[0]] if themes is not None else None
-        open_org(codes.iloc[rows[0]], theme if isinstance(theme, str) else None)
 
 
 def _picked(ev, name: str) -> dict | None:
@@ -177,39 +189,145 @@ def _plain(s) -> str:
     return str(s).replace("[", "(").replace("]", ")").replace("$", "\\$")
 
 
-def _day(d) -> str:
-    return "undated" if d is None or pd.isna(d) else pd.to_datetime(d).strftime("%d %b %Y")
+# ------------------------------------------------------------------------------------- pieces --
+def head(title: str, note: str = "") -> None:
+    st.title(title)
+    if note:
+        st.html(f'<p class="note">{escape(note)}</p>')
+
+
+def split(name: str, spec, **kw) -> list:
+    """Columns that stack when the window is too narrow for them side by side."""
+    return st.container(key=f"split_{name}").columns(spec, gap="large", **kw)
+
+
+def tiles(name: str, n: int) -> list:
+    return st.container(key=f"tiles_{name}").columns(n)
+
+
+def nice(d) -> str:
+    if d is None or pd.isna(d):
+        return "undated"
+    d = pd.to_datetime(d)
+    return f"{d.day} {d:%b %Y}"
+
+
+def quoted(snippet: str, term: str | None = None, width: int = 170) -> str:
+    """An excerpt as safe HTML with the words that matched picked out."""
+    if term:
+        body = re.sub(re.escape(escape(term)), lambda m: f"<mark>{m.group(0)}</mark>", escape(tracking.trim(snippet, term, width)), flags=re.IGNORECASE)
+    else:  # search results come with the matches between pairs of asterisks
+        body = re.sub(r"\*\*(.+?)\*\*", r"<mark>\1</mark>", escape(re.sub(r"\s+", " ", snippet)))
+    return f'<blockquote class="quote">{body}</blockquote>'
+
+
+def page_button(url, page_no, where=st) -> None:
+    link = page_link(url, page_no)
+    if link:
+        where.link_button(f"Page {page_no}", link, icon=":material/open_in_new:", type="tertiary", help="Open the paper at this page")
+    else:
+        where.caption(f"Page {page_no}")
+
+
+def key_to(quiet: str, main: str) -> None:
+    """What the grey and the blue marks in the chart below stand for."""
+    dots = [f'<span class="dot" style="background:{charts.C[c]}"></span>{escape(w)}' for c, w in (("quiet", quiet), ("main", main))]
+    st.html(f'<div class="key">{"".join(f"<span>{d}</span>" for d in dots)}</div>')
+
+
+def chart(c, key: str, name: str | None = None, width="stretch") -> dict | None:
+    """Draw a chart; with `name`, return what was clicked in it."""
+    if not name:
+        st.altair_chart(c, width=width, theme=None, key=key)
+        return None
+    return _picked(st.altair_chart(c, width="stretch", theme=None, on_select="rerun", key=f"{key}_{nav()}"), name)
+
+
+@st.cache_data(ttl=300)
+def _reading(doc_types: tuple[str, ...]) -> tracking.Reading:
+    return tracking.reading(ENGINE, list(doc_types))
+
+
+def reading() -> tracking.Reading:
+    return _reading(doc_choice())
+
+
+@st.cache_data(ttl=300)
+def _shifts(doc_types: tuple[str, ...]) -> pd.DataFrame:
+    m = tracking.shifts(_reading(doc_types), list(LABEL))
+    return m.assign(label=m.theme.map(LABEL))
+
+
+def shifts() -> pd.DataFrame:
+    return by_type(_shifts(doc_choice()))
+
+
+@st.cache_data(ttl=300)
+def evidence() -> pd.DataFrame:
+    """The passages behind the signals, strongest first."""
+    return q(f"""SELECT s.ods_code, s.signal_type, s.score, s.meeting_date, m.term, m.theme, m.snippet, m.page_no, d.url, d.title
+                 FROM signals s JOIN mentions m ON m.document_id = s.document_id JOIN documents d ON d.id = s.document_id
+                 WHERE s.key IN (m.document_id || ':' || m.page_no, m.document_id || ':' || m.page_no || ':' || m.term) AND INSTR(s.title, m.term) > 0
+                 ORDER BY s.score DESC, {SCORE_SQL} DESC, s.meeting_date DESC""").drop_duplicates(["ods_code", "url", "page_no"])
+
+
+def reasons(why) -> list[tuple[str | None, str]]:
+    """The ranking's reasons as (kind of signal, text), without the kind repeated at the start of the text."""
+    out = []
+    for w in (w.strip() for w in str(why).split(" | ")):
+        kind, _, rest = w.partition(": ")
+        if kind in KIND_OF and rest:
+            rest = rest.removeprefix(kind).strip()
+            if rest.lower().endswith(f": {kind.lower()}"):
+                rest = rest[: -len(kind) - 2]
+            out.append((KIND_OF[kind], rest[:1].upper() + rest[1:]))
+        elif w:
+            out.append((None, w))
+    return out
+
+
+def chip(kind: str) -> str:
+    return f'<span class="chip {SIGNAL_COLOUR.get(kind, "orange")}">{escape(SIGNAL_NAMES.get(kind, kind))}</span>'
+
+
+def reason_list(why, limit: int | None = None) -> str:
+    """The reasons as HTML, one to a line, each after a label for its kind."""
+    return "".join(f'<div class="why">{chip(kind) if kind else ""}{escape(words)}</div>' for kind, words in reasons(why)[:limit])
+
+
+def moved(m) -> str:
+    return "" if pd.isna(m) or not m else f"{'up' if m > 0 else 'down'} {abs(int(m))} place{'s' if abs(m) != 1 else ''}"
+
+
+def clickable(view: pd.DataFrame, codes: pd.Series, key: str, themes: pd.Series | None = None, **kw) -> None:
+    """A table whose rows open the organisation they belong to."""
+    ev = st.dataframe(view, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+                      key=f"{key}_{nav()}", **kw)
+    rows = ev.selection.rows
+    if rows:
+        theme = themes.iloc[rows[0]] if themes is not None else None
+        open_org(codes.iloc[rows[0]], theme if isinstance(theme, str) else None)
 
 
 def excerpt_cards(df: pd.DataFrame, key: str, limit: int = 30, show_org: bool = True) -> None:
-    """One bordered card per passage: who, when, which theme and term, the text, and a link to the page."""
+    """One card per passage: who and when, the words themselves, and a button that opens the page."""
     for i, r in enumerate(df.head(limit).itertuples()):
-        term, theme = getattr(r, "term", None), getattr(r, "theme", None)
-        section, money = getattr(r, "section", None), getattr(r, "money", None)
-        with st.container(border=True):
-            a, b = st.columns([5, 1], vertical_alignment="center")
+        term, money = getattr(r, "term", None), getattr(r, "money", None)
+        with st.container(border=True, gap="small"):
+            a, b = st.columns([4, 1], vertical_alignment="center")
             if show_org:
                 if a.button(r.organisation, key=f"{key}_{nav()}_{i}", type="tertiary", help="Open this organisation"):
-                    open_org(r.ods_code, theme)
+                    open_org(r.ods_code, getattr(r, "theme", None))
             else:
                 a.markdown(f"**{_plain(r.title)}**")
-            link = page_link(r.url, r.page_no)
-            b.markdown(f"[Open at page {r.page_no}]({link})" if link else f"Page {r.page_no}")
-            tags = []
-            if theme:
-                tags.append(f":blue-badge[{_plain(LABEL.get(theme, theme))}]")
+            page_button(r.url, r.page_no, b)
+            st.html(quoted(str(r.snippet), term, 240))
+            bits = [nice(r.meeting_date)] + ([_plain(str(r.title)[:90])] if show_org else [])
             if term:
-                tags.append(f":violet-badge[{_plain(term)} ×{r.count}]")
-            if pd.notna(section) and section:
-                tags.append(f":gray-badge[{_plain(section)[:70]}]")
+                bits.append(f"“{_plain(term)}”" + (f" ×{r.count}" if r.count > 1 else ""))
             if pd.notna(money) and money:
-                tags.append(f":orange-badge[Figures nearby: {_plain(money)[:80]}]")
-            where = _day(r.meeting_date) + (f" · {_plain(r.title)}" if show_org else "")
-            st.markdown(" ".join(tags) + f"  \n:gray[{where}]")
-            snippet = str(r.snippet).replace("$", "\\$")
-            if term:
-                snippet = re.sub(re.escape(term), lambda m: f"**{m.group(0)}**", snippet, flags=re.IGNORECASE)
-            st.markdown(snippet)
+                bits.append(f"figures nearby: {_plain(money)[:80]}")
+            st.caption(" · ".join(bits))
     if len(df) > limit:
         st.caption(f"Showing {limit} of {len(df)}. Narrow the filters to see the rest.")
 
@@ -235,118 +353,160 @@ def collapse(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def signal_chip() -> object:
-    return st.column_config.MultiselectColumn("Type", options=list(SIGNAL_NAMES.values()), color=SIGNAL_COLOURS, width="medium")
-
-
-def signals_table(df: pd.DataFrame, key: str, limit: int = 200, show_org: bool = True, height: int | None = None) -> None:
-    if df.empty:
-        st.info("No signals match.")
-        return
-    df = collapse(df)
-    df = df.head(limit).reset_index(drop=True)
-    fresh = pd.to_datetime(df.created) >= pd.Timestamp.now() - pd.Timedelta(days=7)
-    view = pd.DataFrame({
-        "New": fresh.map({True: "New", False: ""}),
-        "Type": [[SIGNAL_NAMES.get(s, s)] for s in df.signal_type],
-        "Organisation": df.organisation, "Meeting or period": df.meeting_date, "Signal": df.title, "Pages": df.pages, "Detail": df.detail, "Source": df.url})
-    cfg = {"Pages": st.column_config.NumberColumn(width="small", help="Pages of the paper that raised it"),
-           "Type": signal_chip(), "New": st.column_config.TextColumn(width="small", help="First raised in the last 7 days"),
-           "Source": st.column_config.LinkColumn(display_text="Open"), "Detail": st.column_config.TextColumn(width="large")}
-    extra = {"height": height} if height else {}
-    if show_org:
-        clickable(view, df.ods_code, key, column_config=cfg, **extra)
-    else:
-        st.dataframe(view.drop(columns="Organisation"), hide_index=True, width="stretch", column_config=cfg, **extra)
+    return st.column_config.MultiselectColumn("Kind", options=list(SIGNAL_NAMES.values()), color=SIGNAL_COLOURS, width=155)
 
 
 # ------------------------------------------------------------------------------------- pages --
 def this_week():
     from paperscraper.digest import changes, grouped_signals, render
 
-    st.title("This week")
+    a, b = st.columns([3, 2], vertical_alignment="bottom")
+    with a:
+        st.title("This week")
     if empty_state():
         return
+    with b.container(horizontal_alignment="right"):
+        days = st.segmented_control("What counts as new", [7, 14, 30], default=7, format_func=lambda d: f"{d} days", label_visibility="collapsed") or 7
+    c = changes(ENGINE, TAX, days)
+    kinds = orgs().set_index("ods_code").org_type
+    ranked = by_type(c["ranked"]).reset_index(drop=True)
+    docs, sig = c["new_docs"], grouped_signals(c["new_signals"])
+    if f_type():
+        docs, sig = (d[d.ods_code.map(kinds) == f_type()] for d in (docs, sig))
+    papers, froms = int(docs.documents.sum()) if len(docs) else 0, docs.ods_code.nunique() if len(docs) else 0
+    line = f"{papers} new papers from {froms} organisations and {len(sig)} new signals in the last {days} days."
+    climb = ranked.head(15).dropna(subset=["moved"]).sort_values("moved", ascending=False).head(1)
+    if len(climb) and climb.moved.iloc[0] >= 5:
+        r = climb.iloc[0]
+        line += f" {r.organisation} climbed {int(r.moved)} places to number {ranked.index[ranked.ods_code == r.ods_code][0] + 1}."
+    st.html(f'<p class="note">{escape(line)}</p>')
     with session() as s:
         late = schedule.days_overdue(s)
     if late:
-        st.warning(f"The last full collection was {late} days ago, so newer papers may be missing. Go to **Manage**, **Run** to collect now"
-                   + (" or to switch on the weekly collection." if schedule.supported() and not schedule.plist_path().exists() else "."))
-    days = st.segmented_control("What counts as new", [7, 14, 30], default=7, format_func=lambda d: f"Last {d} days") or 7
-    c = changes(ENGINE, TAX, days)
-    docs, sig, ranked = c["new_docs"], grouped_signals(c["new_signals"]), c["ranked"]
-    tot = q("""SELECT (SELECT COUNT(*) FROM documents WHERE status='analysed') AS papers,
-                      (SELECT COUNT(DISTINCT ods_code) FROM documents WHERE status='analysed') AS orgs""").iloc[0]
-    k = st.columns(6)
-    k[0].metric("New documents", int(docs.documents.sum()) if len(docs) else 0)
-    k[1].metric("New signals", len(sig))
-    named = named_directly(TAX)
-    k[2].metric(SIGNAL_NAMES[named[0]] if named else "Names followed", int(sig.signal_type.isin(named).sum()) if len(sig) else 0)
-    k[3].metric("Listings not working", len(c["broken"]))
-    k[4].metric("Documents analysed", f"{int(tot.papers):,}")
-    k[5].metric("Organisations covered", f"{int(tot.orgs)} of {len(orgs())}")
+        st.warning(f"The last full collection was {late} days ago, so newer papers may be missing. Collect now under **Manage**, **Run**.", icon=":material/schedule:")
 
-    st.subheader("Who to look at first")
-    st.caption("Tick a row to open that organisation. Scores are positions among organisations of the same type, 0 to 100: what the "
-               "board discusses (attention), how that is changing (momentum) and the signals raised (triggers).")
-    show = by_type(ranked).reset_index(drop=True)
-    no_history = int(show.momentum.isna().sum())
-    if no_history:
-        st.caption(f"Momentum is blank for {no_history} of {len(show)}: it needs at least two meetings in the last six months and two in the six "
-                   "before. Their score rests on attention and triggers. Collecting older papers (Manage, Run) fills the gap.")
-    trend = monthly(doc_choice())
-    view = pd.DataFrame({
-        "Rank": show["rank"], "Organisation": show.organisation, "Score": show.score,
-        "Move": show.moved.map(lambda m: "" if pd.isna(m) else ("=" if m == 0 else f"{'+' if m > 0 else ''}{int(m)}")),
-        "Attention": show.attention, "Momentum": show.momentum, "Triggers": show.triggers,
-        "Last 6 months": show.ods_code.map(lambda code: trend.get(code, [])),
-        "Latest paper": show.latest, "Why": show.why.str.replace(" | ", "\n", regex=False)})
-    bar = lambda: st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", width="small")
-    clickable(view, show.ods_code, "prio", height=520, column_config={
-        "Organisation": st.column_config.TextColumn(width="medium"),
-        "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", width="small"),
-        "Move": st.column_config.TextColumn(width="small", help="Places moved since the previous weekly summary"),
-        "Attention": bar(), "Momentum": bar(), "Triggers": bar(),
-        "Last 6 months": st.column_config.BarChartColumn(y_min=0, help="Theme score in board papers, month by month", width="small"),
-        "Why": st.column_config.TextColumn(width="large")})
+    named = named_directly(TAX)
+    tot = q("""SELECT COUNT(*) AS papers, COUNT(DISTINCT ods_code) AS orgs, SUM(COALESCE(page_count, 0)) AS pages FROM documents WHERE status = 'analysed'""").iloc[0]
+    k = tiles("week", 4)
+    flat = {"delta_color": "off", "delta_arrow": "off", "border": True}
+    k[0].metric("New papers", papers, delta=f"from {froms} organisations", **flat)
+    k[1].metric("New signals", len(sig), delta=f"across {sig.ods_code.nunique() if len(sig) else 0} organisations", **flat)
+    k[2].metric(SIGNAL_NAMES[named[0]] if named else "Names followed", int(sig.signal_type.isin(named).sum()) if len(sig) else 0,
+                delta="mentions of names you follow", **flat)
+    k[3].metric("Pages read so far", f"{int(tot.pages):,}", delta=f"{int(tot.papers):,} papers, {int(tot.orgs)} of {len(orgs())} boards", **flat)
+
+    left, right = split("week", [5, 4])
+    with left:
+        st.subheader("Start with these")
+        top_picks(ranked.head(4))
+    with right:
+        st.subheader("Across England")
+        icb_map(height=600, key="home")
+
+    with st.expander(f"Full ranking of {len(ranked)} organisations", icon=":material/format_list_numbered:"):
+        full_ranking(ranked)
 
     st.subheader("New signals")
-    kinds = orgs().set_index("ods_code").org_type
-    if len(sig) and f_type():
-        sig = sig[sig.ods_code.map(kinds) == f_type()]
     if sig.empty:
         st.caption("None in this period.")
     else:
-        sig = sig.reset_index(drop=True)
-        view = pd.DataFrame({"Type": [[SIGNAL_NAMES.get(s, s)] for s in sig.signal_type], "Organisation": sig.organisation,
-                             "Signal": sig.title, "Pages": sig.pages, "Meeting or period": sig.meeting_date, "Source": sig.url})
-        clickable(view, sig.ods_code, "newsig", height=360,
-                  column_config={"Type": signal_chip(), "Source": st.column_config.LinkColumn(display_text="Open")})
+        signal_picker(sig, "newsig", 340)
 
-    st.subheader("Biggest movers")
-    st.caption("Average theme score per meeting in the last 3 months against the 3 months before.")
-    mv = c["movers"]
-    mv = mv[mv.previous > 0] if len(mv) else mv
-    if len(mv) and f_type():
-        mv = mv[mv.ods_code.map(kinds) == f_type()]
+    st.subheader("What boards are talking about more, and less")
+    mv = shifts()
     if mv.empty:
-        st.info("Not enough history yet: movers need board papers from two three-month periods.")
+        st.info("Not enough history yet. This needs organisations with at least 100 pages in each of the last two three-month periods.")
     else:
-        cols = {"organisation": "Organisation", "Theme": "Theme", "recent": "Last 3 months", "previous": "3 months before", "change": "Change"}
-        mv = mv.assign(Theme=mv.theme.map(LABEL)).round({"recent": 0, "previous": 0, "change": 0})
-        a, b = st.columns(2)
+        n = mv.ods_code.nunique()
+        st.caption(f"Share of pages mentioning each theme, last 3 months against the 3 before, for the {n} organisations with enough papers in both.")
+        a, b = split("moves", [5, 6])
         with a:
-            st.markdown("**Rising**")
-            up = mv.head(12).reset_index(drop=True)
-            clickable(up[list(cols)].rename(columns=cols), up.ods_code, "rising", themes=up.theme)
+            st.markdown("**Typical board**")
+            key_to("3 months before", "Last 3 months")
+            o = tracking.overall(mv)
+            chart(charts.dumbbell(o.assign(label=o.theme.map(LABEL)), "previous", "recent", ("3 months before", "Last 3 months")), "overall")
         with b:
-            st.markdown("**Falling**")
-            down = mv.tail(12).iloc[::-1].reset_index(drop=True)
-            clickable(down[list(cols)].rename(columns=cols), down.ods_code, "falling", themes=down.theme)
+            st.markdown("**Biggest single changes**")
+            st.caption("Percentage points up or down. Click a bar to read the passages.")
+            some = lambda d: d[d.groupby("theme").cumcount() < 3].head(7)  # no theme takes over the chart
+            big = pd.concat([some(mv[mv.change > 0]), some(mv[mv.change < 0].iloc[::-1]).iloc[::-1]])
+            hit = chart(charts.moves(big, ["ods_code", "theme"]), "moves", "move")
+            if hit and hit.get("ods_code"):
+                open_org(hit["ods_code"], hit.get("theme"))
+        with st.expander("View as a table"):
+            t = mv[["organisation", "label", "previous", "recent", "change"]].round(1)
+            st.dataframe(t.rename(columns={"organisation": "Organisation", "label": "Theme", "previous": "3 months before (%)", "recent": "Last 3 months (%)",
+                                           "change": "Change (points)"}), hide_index=True, width="stretch")
 
-    with st.expander("Full digest (also written weekly to data/digests/)"):
+    with st.expander("Weekly digest", icon=":material/article:"):
         body = render(c, TAX)
         st.download_button("Download as Markdown", body.encode(), file_name=f"digest-{date.today().isoformat()}.md", mime="text/markdown")
         st.markdown(body)
+    if len(c["broken"]):
+        st.caption(f"{len(c['broken'])} listing pages are not working. **Coverage and health** says which.")
+
+
+def top_picks(top: pd.DataFrame) -> None:
+    ev = evidence()
+    for i, r in enumerate(top.itertuples(), 1):
+        with st.container(border=True, gap=None):
+            a, b = st.columns([9, 2], vertical_alignment="center")
+            if a.button(f"{i}.  {r.organisation}", key=f"pick_{r.ods_code}_{nav()}", type="tertiary", help="Open this organisation"):
+                open_org(r.ods_code)
+            b.html(f'<div class="score"><b>{r.score:.0f}</b><span>of 100</span></div>')
+            body, bits = reason_list(r.why, 2), [f"Latest paper {nice(r.latest)}" if isinstance(r.latest, str) else "No recent board paper", moved(r.moved)]
+            shown = [k for k, _ in reasons(r.why)[:2] if k]
+            mine = ev[(ev.ods_code == r.ods_code) & ev.signal_type.isin(shown)]  # words that bear out the reasons above them
+            if len(mine):
+                e = mine.sort_values("signal_type", key=lambda c: c.map(shown.index), kind="stable").iloc[0]
+                link = page_link(e.url, e.page_no)
+                body += quoted(e.snippet, e.term, 95)
+                bits.append(f'<a href="{escape(link)}" target="_blank">read page {e.page_no}</a>' if link else f"page {e.page_no}")
+            st.html(f'{body}<div class="meta">{" · ".join(b for b in bits if b)}</div>')
+
+
+def full_ranking(show: pd.DataFrame) -> None:
+    st.caption("Tick a row to open that organisation. The score blends what the board discusses (attention), how that is changing (momentum) and the signals "
+               "raised (triggers), each as a position from 0 to 100 among organisations of the same type.")
+    trend = monthly(doc_choice())
+    view = pd.DataFrame({
+        "Rank": show["rank"], "Organisation": show.organisation, "Score": show.score,
+        "Move": show.moved.map(lambda m: "" if pd.isna(m) else ("=" if m == 0 else f"{'▲' if m > 0 else '▼'} {abs(int(m))}")),
+        "Why": show.why.str.split(" | ", regex=False).str[0], "Last 6 months": show.ods_code.map(lambda code: trend.get(code, [])),
+        "Latest paper": pd.to_datetime(show.latest), "Attention": show.attention, "Momentum": show.momentum, "Triggers": show.triggers})
+    num = lambda h=None: st.column_config.NumberColumn(width="small", format="%d", help=h)
+    clickable(view, show.ods_code, "prio", height=560, column_config={
+        "Rank": num(), "Organisation": st.column_config.TextColumn(width="medium"),
+        "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", width="small"),
+        "Move": st.column_config.TextColumn(width="small", help="Places moved since the previous weekly summary"),
+        "Why": st.column_config.TextColumn(width="large"), "Attention": num(), "Triggers": num(),
+        "Momentum": num("Blank until there are at least two meetings in the last six months and two in the six before"),
+        "Latest paper": st.column_config.DateColumn(format="D MMM YYYY", width=105),
+        "Last 6 months": st.column_config.BarChartColumn(y_min=0, help="Theme score in board papers, month by month", width="small")})
+
+
+def signal_picker(df: pd.DataFrame, key: str, height: int, detail: bool = False) -> None:
+    """Signals with one button per kind to narrow them."""
+    df = collapse(df)
+    counts = df.signal_type.value_counts()
+    order = [k for k in SIGNAL_NAMES if k in counts] + [k for k in counts.index if k not in SIGNAL_NAMES]
+    pick = st.pills("Kind of signal", order, selection_mode="multi", format_func=lambda s: f"{SIGNAL_NAMES.get(s, s)}  {counts[s]}",
+                    key=f"{key}_kinds", label_visibility="collapsed")
+    if pick:
+        df = df[df.signal_type.isin(pick)]
+    df = df.head(500).reset_index(drop=True)
+    view = pd.DataFrame({"Kind": [[SIGNAL_NAMES.get(s, s)] for s in df.signal_type], "Organisation": df.organisation, "What was found": df.title,
+                         "Meeting": pd.to_datetime(df.meeting_date), "Pages": df.pages, "Paper": df.url})
+    if detail:
+        view["Detail"] = df.detail
+    clickable(view, df.ods_code, key, height=min(height, 36 * (len(view) + 1) + 4), column_config={
+        "Kind": signal_chip(), "Organisation": st.column_config.TextColumn(width=240), "What was found": st.column_config.TextColumn(width=350),
+        "Meeting": st.column_config.DateColumn(format="D MMM YYYY", width=105, help="Meeting date, or the end of the period for a published figure"),
+        "Pages": st.column_config.NumberColumn(width=60, help="Pages of the paper that raised it"),
+        "Paper": st.column_config.LinkColumn(display_text="Open", width=65), "Detail": st.column_config.TextColumn(width=420)})
+
+
+ORG_VIEWS = ["Overview", "Over time", "Evidence", "Signals", "Published figures", "Documents"]
 
 
 def organisation():
@@ -361,14 +521,14 @@ def organisation():
     if cur not in codes:
         top_ranked = ranked[ranked.ods_code.isin(codes)]
         cur = top_ranked.ods_code.iloc[0] if len(top_ranked) else codes[0]
-    code = st.selectbox("Organisation", codes, index=codes.index(cur), format_func=name_of.get, key=f"org_pick_{nav()}")
+    title, pick = st.columns([3, 2], vertical_alignment="center", gap="large")
+    code = pick.selectbox("Organisation", codes, index=codes.index(cur), format_func=name_of.get, key=f"org_pick_{nav()}", label_visibility="collapsed")
     st.session_state["org"] = code
     org = o[o.ods_code == code].iloc[0]
-
-    st.title(org["name"])
-    st.caption(f"{org.ods_code} · {settings.org_type_label(org.org_type)}"
-               + (f" · {org.icb_name}" if isinstance(org.icb_name, str) and org.icb_name else "")
-               + (f" · [{org.website}]({org.website})" if isinstance(org.website, str) and org.website else ""))
+    title.title(org["name"])
+    where = [settings.org_type_label(org.org_type), org.icb_name if isinstance(org.icb_name, str) else "", f"code {org.ods_code}"]
+    st.html(f'<p class="note">{escape(" · ".join(w for w in where if w))}'
+            + (f' · <a href="{escape(org.website)}" target="_blank">website</a>' if isinstance(org.website, str) and org.website else "") + "</p>")
 
     docs = q("""SELECT meeting_date, COALESCE(doc_type, 'board') AS doc_type, kind, title, page_count, ocr_pages, url, path, original_removed FROM documents
                 WHERE ods_code = :c AND status = 'analysed' ORDER BY meeting_date DESC""", c=code)
@@ -378,223 +538,226 @@ def organisation():
     r = ranked[ranked.ods_code == code]
     same = ranked[ranked.org_type == org.org_type].reset_index(drop=True)
     place = int(same.index[same.ods_code == code][0]) + 1 if len(r) else None
-    k = st.columns(5)
-    k[0].metric("Priority rank", f"{place} of {len(same)}" if place else "Not ranked",
-                help=f"Among {settings.org_type_label(org.org_type).lower()}s" + (f"; {int(r['rank'].iloc[0])} of {len(ranked)} overall" if place else ""))
-    k[1].metric("Priority score", f"{r.score.iloc[0]:.0f}" if place else "n/a", help="0 to 100")
-    k[2].metric("Latest board paper", pd.to_datetime(board.meeting_date.max()).strftime("%d %b %y") if len(board) else "None")
-    k[3].metric("Documents analysed", len(docs))
-    k[4].metric("Signals", len(sig), delta=f"{new_sig} new this week" if new_sig else None, delta_color="off")
-
-    df = scores(f_since())
-    df = df[df.ods_code == code]
-    top = df.groupby("theme_label").score.sum().sort_values(ascending=False)
-    a, b = st.columns([3, 2])
-    with a.container(border=True):
-        st.markdown("**Why now**")
-        why = [w.strip() for w in str(r.why.iloc[0]).split(" | ") if w.strip()] if place else []
-        st.markdown("\n".join(f"- {_plain(w)}" for w in why) or "Nothing stands out yet.")
-        if len(top):
-            st.markdown("Strongest themes: " + " ".join(f":blue-badge[{_plain(t)}]" for t in top.index[:3]))
-    with b.container(border=True):
-        st.markdown("**Latest board paper**")
-        if len(board):
-            p = board.iloc[0]
-            pages = f" · {int(p.page_count)} pages" if pd.notna(p.page_count) else ""
-            st.markdown(f"{_plain(p.title)}  \n:gray[{_day(p.meeting_date)}{pages}]")
-            if page_link(p.url, 1):
-                st.markdown(f"[Open the paper]({p.url})")
-        else:
-            st.markdown("No dated board paper has been collected.")
-
-    st.subheader("Timeline")
-    st.caption(f"{PERIODS[st.session_state.get('f_months', 12)]}. Each circle is a theme at one meeting, sized by its score. "
-               "Diamonds on the top row are signals. Hover for detail.")
-    org_timeline(df, sig, top)
-
-    st.subheader("Signals")
-    signals_table(sig, f"orgsig_{code}", show_org=False, height=min(400, 38 * (len(sig) + 1) + 4) if len(sig) else None)
-
-    published_figures(code, org.org_type)
-
-    st.subheader("Excerpts")
-    themes_here = top.index.tolist()
-    if not themes_here:
-        st.caption("No dated mentions in this period. Widen the period in the sidebar.")
+    kind = settings.org_type_label(org.org_type).lower() + "s"
+    k, flat = tiles("org", 4), {"delta_color": "off", "delta_arrow": "off", "border": True}
+    k[0].metric("Priority", f"{place} of {len(same)}" if place else "Not ranked", delta=f"score {r.score.iloc[0]:.0f} of 100" if place else None, **flat)
+    if len(board):
+        p = board.iloc[0]
+        k[1].metric("Latest board paper", nice(p.meeting_date), delta=f"{int(p.page_count)} pages" if pd.notna(p.page_count) else None, **flat)
     else:
-        want = LABEL.get(st.session_state.get("org_theme") or "")
-        default = want if want in themes_here else themes_here[0]
-        theme = st.pills("Theme", themes_here, default=default, key=f"ex_theme_{code}_{nav()}") or default
-        tkey = next((k for k, v in LABEL.items() if v == theme), theme)
-        meeting = st.columns([1, 2])[0].selectbox("Meeting", ["All meetings"] + docs.meeting_date.dropna().astype(str).unique().tolist(), key=f"ex_meet_{code}")
-        ex = q(f"""SELECT m.ods_code, o.name AS organisation, m.meeting_date, d.title, d.url, m.page_no, m.term, m.count, m.snippet, m.money,
-                          {SCORE_SQL} AS s FROM mentions m JOIN documents d ON d.id = m.document_id
-                   JOIN organisations o ON o.ods_code = m.ods_code
-                   WHERE m.ods_code = :c AND m.theme = :t ORDER BY s DESC, m.meeting_date DESC""", c=code, t=tkey)
-        if meeting != "All meetings":
-            ex = ex[ex.meeting_date.astype(str) == meeting]
-        excerpt_cards(ex, f"orgex_{code}", show_org=False)
+        k[1].metric("Latest board paper", "None", delta="none with a date yet", **flat)
+    k[2].metric("Signals", len(collapse(sig)), delta=f"{new_sig} new this week" if new_sig else "none new this week", **flat)
+    k[3].metric("Pages read", f"{int(docs.page_count.fillna(0).sum()):,}", delta=f"{len(docs)} documents", **flat)
 
-    st.subheader("Documents")
-    docs["Folder"] = docs.path.map(lambda p: str(settings.CORPUS_DIR / p))
-    docs["Original file"] = docs.original_removed.map(lambda d: "Kept" if pd.isna(d) else "Removed, text kept")
-    docs["kind"] = [k if t == BOARD else DOCTYPES.label(t) for k, t in zip(docs.kind, docs.doc_type)]
-    st.dataframe(
-        docs[["meeting_date", "kind", "title", "page_count", "ocr_pages", "url", "Original file", "Folder"]].rename(columns={
-            "meeting_date": "Date", "kind": "Type", "title": "Document", "page_count": "Pages",
-            "ocr_pages": "Pages without text", "url": "Source"}),
-        hide_index=True, width="stretch", column_config={"Source": st.column_config.LinkColumn(display_text="Open")},
-    )
+    view = st.segmented_control("View", ORG_VIEWS, default="Overview", key="org_view", label_visibility="collapsed") or "Overview"
+    if view == "Overview":
+        org_overview(code, org.org_type, r.why.iloc[0] if place else "", board, kind)
+    elif view == "Over time":
+        org_over_time(code, sig)
+    elif view == "Evidence":
+        org_evidence(code, docs)
+    elif view == "Signals":
+        if sig.empty:
+            st.info("No signals have been raised for this organisation.")
+        else:
+            signal_picker(sig, f"orgsig_{code}", 620, detail=True)
+    elif view == "Published figures":
+        published_figures(code, org.org_type)
+    else:
+        org_documents(docs)
 
 
-def org_timeline(df: pd.DataFrame, sig: pd.DataFrame, top: pd.Series) -> None:
-    """Themes and signals on one time axis."""
-    s = sig.dropna(subset=["meeting_date"]).assign(meeting_date=lambda d: pd.to_datetime(d.meeting_date)) if len(sig) else sig
-    if len(s) and f_since():
-        s = s[s.meeting_date >= pd.Timestamp(f_since())]
-    if df.empty and not len(s):
-        st.info("No dated mentions or signals in this period. Widen the period in the sidebar.")
+def org_overview(code: str, org_type: str, why: str, board: pd.DataFrame, kind: str) -> None:
+    a, b = split("overview", [5, 6])
+    with a:
+        st.subheader("Why now")
+        st.html(reason_list(why) or "Nothing stands out yet.")
+        if len(board) and page_link(board.url.iloc[0], 1):
+            st.link_button("Open the latest board paper", board.url.iloc[0], icon=":material/open_in_new:")
+        st.subheader("In their own words")
+        ev = evidence()
+        ev = ev[ev.ods_code == code].drop_duplicates("term").head(3)
+        for e in ev.itertuples():
+            with st.container(border=True, gap="small"):
+                st.html(quoted(e.snippet, e.term, 150))
+                x, y = st.columns([5, 2], vertical_alignment="center")
+                x.caption(f"{SIGNAL_NAMES.get(e.signal_type, e.signal_type)} · {nice(e.meeting_date)}")
+                page_button(e.url, e.page_no, y)
+        if ev.empty:
+            st.caption("No passages behind the signals yet. **Evidence** has every excerpt by theme.")
+    with b:
+        st.subheader(f"Compared with other {kind}")
+        gap = tracking.against_peers(reading().only(None, f_since()), code, org_type, list(LABEL))
+        if gap.empty:
+            st.info("Not enough pages in this period to compare.")
+            return
+        st.caption(f"Share of pages mentioning each theme, {period_words()}. The biggest gaps above the typical organisation come first.")
+        key_to("Typical", "This organisation")
+        chart(charts.dumbbell(gap.assign(label=gap.theme.map(LABEL)), "typical", "share", ("Typical", "This organisation")), f"peers_{code}")
+
+
+def org_over_time(code: str, sig: pd.DataFrame) -> None:
+    r = reading().only(None, f_since())
+    mine = tracking.Reading(r.read[r.read.ods_code == code], r.hits[r.hits.ods_code == code])
+    if mine.read.empty:
+        st.info("No dated board papers in this period. Choose a longer period in the sidebar.")
         return
-    rows = ["Signals"] + top.index.tolist()
-    y = alt.Y("row:N", sort=rows, scale=alt.Scale(domain=rows), title=None, axis=alt.Axis(labelLimit=280, grid=True))
-    x = alt.X("meeting_date:T", title=None, axis=alt.Axis(format="%b %y", labelAngle=0, grid=False))
-    layers = []
-    if not df.empty:
-        layers.append(alt.Chart(df.assign(row=df.theme_label)).mark_circle(color=BLUE, opacity=0.85, stroke=SURFACE, strokeWidth=2).encode(
-            x=x, y=y, size=alt.Size("score:Q", scale=alt.Scale(range=[50, 700]), legend=alt.Legend(title="Theme score", orient="bottom")),
-            tooltip=[alt.Tooltip("theme_label", title="Theme"), alt.Tooltip("meeting_date:T", title="Meeting", format="%d %b %Y"),
-                     alt.Tooltip("score", format=".0f", title="Score"), alt.Tooltip("mentions", title="Mentions")]))
-    if len(s):
-        sg = s.groupby("meeting_date").agg(n=("title", "size"), what=("title", lambda t: "; ".join(list(dict.fromkeys(t))[:4]))).reset_index()
-        sg["row"] = "Signals"
-        layers.append(alt.Chart(sg).mark_point(shape="diamond", filled=True, color=ACCENT, size=150, opacity=1, stroke=SURFACE, strokeWidth=2).encode(
-            x=x, y=y, tooltip=[alt.Tooltip("meeting_date:T", title="Meeting or period", format="%d %b %Y"),
-                               alt.Tooltip("n", title="Signals"), alt.Tooltip("what", title="Including")]))
-    st.altair_chart(alt.layer(*layers).properties(height=30 * len(rows) + 30), width="stretch")
-    if not df.empty:
-        with st.expander("View as a table"):
-            st.dataframe(df.pivot_table(index="meeting_date", columns="theme_label", values="score", aggfunc="sum").fillna(0).round(0)
-                         .sort_index(ascending=False), width="stretch")
+    s = tracking.share(mine, ["meeting_date"], list(LABEL))
+    s["label"] = s.theme.map(LABEL)
+    order = s.groupby("label").share.mean().sort_values(ascending=False)
+    order = order[order > 0].index.tolist()
+    flags = collapse(sig).assign(meeting_date=lambda d: pd.to_datetime(d.meeting_date)) if len(sig) else pd.DataFrame(columns=["meeting_date", "title"])
+    flags = flags[flags.meeting_date.isin(mine.read.meeting_date)].groupby("meeting_date").agg(
+        n=("title", "size"), what=("title", lambda t: "; ".join(list(dict.fromkeys(t))[:4]))).reset_index()
+    st.caption("Share of each meeting's pages that mention a theme: darker means more. Orange circles count the signals raised at that meeting. Hover for detail.")
+    chart(charts.strip(s[s.label.isin(order)], order, flags), f"strip_{code}", width="stretch" if mine.read.meeting_date.nunique() > 5 else "content")
+    thin = mine.read[mine.read.pages < 30]
+    if len(thin):
+        st.caption("Read with care: only a few pages are held for " + ", ".join(nice(d) for d in thin.meeting_date.tail(5)) + ".")
+    days = q("SELECT day, rank, score FROM priority_history WHERE ods_code = :c ORDER BY day", c=code)
+    if len(days) >= 3:
+        st.subheader("Priority score, week by week")
+        st.line_chart(days.assign(day=pd.to_datetime(days.day)).set_index("day").score, height=200)
+    with st.expander("View as a table"):
+        st.dataframe(s.pivot_table(index="meeting_date", columns="label", values="share").round(1).sort_index(ascending=False), width="stretch",
+                     column_config={"_index": st.column_config.DateColumn("Meeting", format="D MMM YYYY")})
+
+
+def org_evidence(code: str, docs: pd.DataFrame) -> None:
+    df = scores(f_since())
+    top = df[df.ods_code == code].groupby("theme").score.sum().sort_values(ascending=False)
+    if top.empty:
+        st.caption("No dated mentions in this period. Choose a longer period in the sidebar.")
+        return
+    here = [t for t in top.index if t in LABEL]
+    want = st.session_state.get("org_theme")
+    theme = st.pills("Theme", here, default=want if want in here else here[0], format_func=LABEL.get, key=f"ex_theme_{code}_{nav()}", label_visibility="collapsed") or here[0]
+    meeting = st.columns([1, 2])[0].selectbox("Meeting", ["All meetings"] + docs.meeting_date.dropna().astype(str).unique().tolist(),
+                                              format_func=lambda m: m if m == "All meetings" else nice(m), key=f"ex_meet_{code}")
+    ex = q(f"""SELECT m.ods_code, o.name AS organisation, m.meeting_date, d.title, d.url, m.page_no, m.term, m.count, m.snippet, m.money,
+                      {SCORE_SQL} AS s FROM mentions m JOIN documents d ON d.id = m.document_id
+               JOIN organisations o ON o.ods_code = m.ods_code
+               WHERE m.ods_code = :c AND m.theme = :t ORDER BY s DESC, m.meeting_date DESC""", c=code, t=theme)
+    if meeting != "All meetings":
+        ex = ex[ex.meeting_date.astype(str) == meeting]
+    excerpt_cards(ex, f"orgex_{code}", show_org=False)
+
+
+def org_documents(docs: pd.DataFrame) -> None:
+    docs = docs.assign(Folder=docs.path.map(lambda p: str(settings.CORPUS_DIR / p)), when=pd.to_datetime(docs.meeting_date),
+                       original=docs.original_removed.map(lambda d: "Kept" if pd.isna(d) else "Removed, text kept"),
+                       kind=[k if t == BOARD else DOCTYPES.label(t) for k, t in zip(docs.kind, docs.doc_type)])
+    st.dataframe(
+        docs[["when", "kind", "title", "page_count", "ocr_pages", "url", "original", "Folder"]].rename(columns={
+            "when": "Date", "kind": "Type", "title": "Document", "page_count": "Pages", "ocr_pages": "Pages without text", "url": "Paper", "original": "Original file"}),
+        hide_index=True, width="stretch", column_config={"Paper": st.column_config.LinkColumn(display_text="Open", width="small"),
+                                                         "Date": st.column_config.DateColumn(format="D MMM YYYY"), "Document": st.column_config.TextColumn(width="large")})
+
+
+def period_words() -> str:
+    m = st.session_state.get("f_months", 12)
+    return PERIODS[m].lower() if m else "all time"
 
 
 def themes():
-    st.title("Themes")
+    head("Themes", "What boards are writing about, how much, and whether it is growing.")
     if empty_state():
         return
-    view = st.segmented_control("View", ["One theme", "All themes", "Map"], default="One theme", key="theme_view") or "One theme"
-    df = by_type(scores(f_since()))
-    if view == "Map":
-        icb_map()
-    elif df.empty:
-        st.info("No dated mentions in this period. Widen the period in the sidebar.")
-    elif view == "All themes":
-        heat_map(df)
+    view = st.segmented_control("View", ["One theme", "Compare all themes"], default="One theme", key="theme_view", label_visibility="collapsed") or "One theme"
+    r = reading().only(f_type(), f_since())
+    if r.read.empty:
+        st.info("No dated papers in this period. Choose a longer period in the sidebar.")
+    elif view == "One theme":
+        one_theme(r)
     else:
-        one_theme(df)
+        heat_map(r)
 
 
-def heat_map(df: pd.DataFrame) -> None:
-    st.subheader("Where each organisation's attention sits")
-    st.caption("Share of each organisation's theme score that goes to each theme, so large and small boards compare fairly. "
-               "Organisations are in priority order. Click a cell to open that organisation at that theme.")
-    everyone = st.toggle("Show every organisation", value=False, help="Otherwise the 20 highest-priority of each type")
+def heat_map(r: tracking.Reading) -> None:
+    kinds = sorted(r.read.org_type.unique())
+    a, b = st.columns([3, 2], vertical_alignment="center")
+    kind = a.segmented_control("Organisations", kinds, default=kinds[0], format_func=lambda k: settings.org_type_label(k) + "s", key="heat_kind",
+                               label_visibility="collapsed") or kinds[0]
+    r = r.only(kind)
+    pages = r.read.groupby("ods_code").pages.sum()
+    s = tracking.share(r, ["ods_code", "organisation"], list(LABEL))
+    s = s[s.ods_code.isin(pages.index[pages >= tracking.MIN_PAGES])]
     prio = ranking().set_index("ods_code").score
-    order = df.groupby("theme_label").score.sum().sort_values(ascending=False).index.tolist()
-    kinds = sorted(df.org_type.unique())
-    for kind in kinds:
-        sub = df[df.org_type == kind]
-        heat = sub.groupby(["ods_code", "organisation", "theme", "theme_label"], as_index=False).score.sum()
-        heat["share"] = heat.score / heat.groupby("ods_code").score.transform("sum")
-        names = heat.drop_duplicates("ods_code").assign(p=lambda d: d.ods_code.map(prio).fillna(-1)).sort_values("p", ascending=False)
-        keep = names if everyone else names.head(20)
-        heat = heat[heat.ods_code.isin(keep.ods_code)]
-        if len(kinds) > 1:
-            st.markdown(f"**{settings.org_type_label(kind)}s**" + ("" if everyone or len(names) <= 20 else f" · top 20 of {len(names)}"))
-        pick = alt.selection_point(name="cell", fields=["ods_code", "theme"])
-        ev = st.altair_chart(
-            alt.Chart(heat).mark_rect(stroke=SURFACE, strokeWidth=2).encode(
-                x=alt.X("theme_label:N", sort=order, title=None, axis=alt.Axis(labelAngle=-30, labelLimit=220, orient="top", labelAlign="left", labelOverlap=False),
-                     scale=alt.Scale(domain=order)),
-                y=alt.Y("organisation:N", sort=keep.organisation.tolist(), title=None, axis=alt.Axis(labelLimit=340, labelOverlap=False)),
-                color=alt.Color("share:Q", scale=alt.Scale(range=SEQ), legend=alt.Legend(title="Share of score", format=".0%")),
-                tooltip=[alt.Tooltip("organisation", title="Organisation"), alt.Tooltip("theme_label", title="Theme"),
-                         alt.Tooltip("share", format=".0%", title="Share"), alt.Tooltip("score", format=".0f", title="Score")],
-            ).add_params(pick).properties(height=150 + 26 * len(keep)),
-            width="stretch", on_select="rerun", key=f"heat_{kind}_{nav()}",
-        )
-        hit = _picked(ev, "cell")
-        if hit and hit.get("ods_code"):
-            open_org(hit["ods_code"], hit.get("theme"))
+    names = s.drop_duplicates("ods_code").assign(p=lambda d: d.ods_code.map(prio).fillna(-1)).sort_values("p", ascending=False)
+    everyone = b.toggle(f"Show all {len(names)}", value=False, help="Otherwise the 20 with the highest priority") if len(names) > 20 else True
+    keep = names if everyone else names.head(20)
+    st.caption(f"Share of each organisation's pages that mention a theme, {period_words()}. Highest priority first. Click a cell to read the passages.")
+    s = s[s.ods_code.isin(keep.ods_code)].assign(label=lambda d: d.theme.map(LABEL))
+    hit = chart(charts.heat(s, keep.organisation.tolist(), s.groupby("label").share.mean().sort_values(ascending=False).index.tolist()), f"heat_{kind}", "cell")
+    if hit and hit.get("ods_code"):
+        open_org(hit["ods_code"], hit.get("theme"))
     with st.expander("View as a table"):
-        st.dataframe(df.pivot_table(index="organisation", columns="theme_label", values="score", aggfunc="sum").fillna(0).round(0),
-                     width="stretch")
+        st.dataframe(s.pivot_table(index="organisation", columns="label", values="share").round(1), width="stretch")
 
 
-def one_theme(df: pd.DataFrame) -> None:
+def one_theme(r: tracking.Reading) -> None:
     keys = list(LABEL)
-    start = st.session_state.get("org_theme") if st.session_state.get("org_theme") in LABEL else TAX.about.get("start_theme")
-    key = st.selectbox("Theme", keys, index=keys.index(start) if start in keys else 0, format_func=LABEL.get)
-    st.caption(TAX.themes[key].why)
-    kind = f_type()
-    df = df[df.theme == key]
-    if df.empty:
+    want = st.session_state.get("org_theme")
+    start = want if want in LABEL else TAX.about.get("start_theme")
+    key = st.columns([2, 1])[0].selectbox("Theme", keys, index=keys.index(start) if start in keys else 0, format_func=LABEL.get, label_visibility="collapsed")
+    st.html(f'<p class="note">{escape(TAX.themes[key].why)}</p>')
+    if not (r.hits.theme == key).any():
         st.info("No mentions of this theme in the period.")
         return
+    by_org = tracking.share(r, ["ods_code", "organisation"], [key]).merge(r.read.groupby("ods_code", as_index=False).pages.sum())
+    some = by_org[by_org.share > 0]
+    mv = shifts()
+    mv = mv[mv.theme == key]
+    k, flat = tiles("theme", 3), {"delta_arrow": "off", "delta_color": "off", "border": True}
+    k[0].metric("Share of pages", tracking.pct(tracking.share(r, [], [key]).share.iloc[0]), delta=period_words(), **flat)
+    if len(mv):
+        o = tracking.overall(mv).iloc[0]
+        word = "Steady" if abs(o.change) < 0.05 * max(o.previous, 1) else f"{o.change:+.1f} points"
+        k[1].metric("Change in 3 months", word, delta=f"{tracking.pct(o.previous)} to {tracking.pct(o.recent)}, {len(mv)} organisations", **flat)
+    else:
+        k[1].metric("Change in 3 months", "Not known", delta="too little history to compare", **flat)
+    k[2].metric("Organisations", f"{len(some)} of {len(by_org)}", delta="mention it at least once", **flat)
 
-    left, right = st.columns(2)
-    by_org = df.groupby(["ods_code", "organisation"], as_index=False).agg(
-        score=("score", "sum"), mentions=("mentions", "sum"), meetings=("meeting_date", "nunique"))
-    by_org["per_meeting"] = by_org.score / by_org.meetings
-    by_org = by_org.sort_values("per_meeting", ascending=False)
+    left, right = split("theme", [1, 1])
     with left:
-        st.subheader("Organisations")
-        st.caption("Average score per meeting. Click a bar to open the organisation.")
-        pick = alt.selection_point(name="bar", fields=["ods_code"])
-        ev = st.altair_chart(
-            alt.Chart(by_org.head(25)).mark_bar(color=BLUE, size=14).encode(
-                x=alt.X("per_meeting:Q", title=None),
-                y=alt.Y("organisation:N", sort="-x", title=None, axis=alt.Axis(labelLimit=300)),
-                tooltip=[alt.Tooltip("organisation", title="Organisation"), alt.Tooltip("per_meeting", format=".0f", title="Score per meeting"),
-                         alt.Tooltip("mentions", title="Mentions"), alt.Tooltip("meetings", title="Meetings")],
-            ).add_params(pick).properties(height=max(200, 24 * min(len(by_org), 25))),
-            width="stretch", on_select="rerun", key=f"themebar_{key}_{nav()}",
-        )
-        hit = _picked(ev, "bar")
-        if hit and hit.get("ods_code"):
-            open_org(hit["ods_code"], key)
-    trend = df.assign(quarter=df.meeting_date.dt.to_period("Q").dt.start_time).groupby("quarter", as_index=False).agg(
-        score=("score", "sum"), orgs=("ods_code", "nunique"), meetings=("meeting_date", "nunique"))
-    trend["per_meeting"] = trend.score / trend.meetings
-    right.subheader("Trend")
-    right.caption("Average score per meeting across the organisations shown, by quarter.")
-    right.altair_chart(
-        alt.Chart(trend).mark_line(color=BLUE, point=alt.OverlayMarkDef(size=70, color=BLUE)).encode(
-            x=alt.X("quarter:T", title=None, axis=alt.Axis(format="%b %Y", tickCount=max(len(trend), 1))),
-            y=alt.Y("per_meeting:Q", title=None, scale=alt.Scale(zero=True)),
-            tooltip=[alt.Tooltip("quarter:T", title="Quarter starting", format="%b %Y"),
-                     alt.Tooltip("per_meeting", format=".0f", title="Score per meeting"), alt.Tooltip("orgs", title="Organisations")],
-        ).properties(height=300),
-        width="stretch",
-    )
+        st.subheader("Who writes about it most")
+        lead = some[some.pages >= tracking.MIN_PAGES].sort_values("share", ascending=False).head(15)
+        if lead.empty:
+            st.caption("No organisation has enough pages in this period.")
+        else:
+            hit = chart(charts.bars(lead, "organisation", "share", "ods_code"), f"themebar_{key}", "bar")
+            st.caption("Share of pages. Click a bar to read the passages.")
+            if hit and hit.get("ods_code"):
+                open_org(hit["ods_code"], key)
+    with right:
+        if f_type() in (None, "icb"):
+            st.subheader("Where")
+            england(key, 470, f"theme_{key}")
+    qs = tracking.quarters(r, [key])
+    if len(qs) > 1:
+        st.subheader("Over time")
+        chart(charts.trend(qs), f"trend_{key}")
+        if qs.orgs.min() < 30:
+            st.caption("Early quarters rest on few organisations, so treat them as a rough guide.")
 
-    st.subheader("Terms used")
+    st.subheader("In their own words")
+    kind = f_type()
     terms = q("""SELECT m.term AS Term, SUM(m.count) AS Mentions, COUNT(DISTINCT m.ods_code) AS Organisations
                  FROM mentions m JOIN organisations o ON o.ods_code = m.ods_code
                  WHERE m.theme = :t AND m.meeting_date >= :s AND (:k IS NULL OR o.org_type = :k) GROUP BY m.term ORDER BY 2 DESC""",
               t=key, s=since_iso(), k=kind)
-    st.dataframe(terms, hide_index=True, width="stretch", height=250,
-                 column_config={"Mentions": st.column_config.ProgressColumn(min_value=0, max_value=int(terms.Mentions.max() or 1), format="%d")})
-
-    st.subheader("Strongest excerpts")
-    term = st.selectbox("Term", ["All terms"] + terms.Term.tolist())
+    count = dict(zip(terms.Term, terms.Mentions))
+    term = st.pills("Term", terms.Term.head(14).tolist(), format_func=lambda t: f"{t}  {count[t]:,}", key=f"term_{key}", label_visibility="collapsed")
     ex = q(f"""SELECT m.ods_code, o.name AS organisation, o.org_type, m.theme, m.meeting_date, d.title, d.url, m.page_no, m.term, m.count,
                       m.snippet, m.money, {SCORE_SQL} AS s FROM mentions m JOIN documents d ON d.id = m.document_id
                JOIN organisations o ON o.ods_code = m.ods_code
-               WHERE m.theme = :t AND m.meeting_date >= :s AND (:k IS NULL OR o.org_type = :k)
-               ORDER BY s DESC, m.meeting_date DESC LIMIT 400""", t=key, s=since_iso(), k=kind)
-    if term != "All terms":
-        ex = ex[ex.term == term]
-    excerpt_cards(ex, f"themeex_{key}")
+               WHERE m.theme = :t AND m.meeting_date >= :s AND (:k IS NULL OR o.org_type = :k) AND (:w IS NULL OR m.term = :w)
+               ORDER BY s DESC, m.meeting_date DESC LIMIT 200""", t=key, s=since_iso(), k=kind, w=term)
+    ex = ex.assign(n=ex.groupby("ods_code").cumcount()).query("n < 2").reset_index(drop=True)  # not one organisation's pack filling the page
+    excerpt_cards(ex, f"themeex_{key}", limit=20)
+    with st.expander("All words found"):
+        st.dataframe(terms, hide_index=True, width="stretch", height=300,
+                     column_config={"Mentions": st.column_config.ProgressColumn(min_value=0, max_value=int(terms.Mentions.max() or 1), format="%d")})
 
 
 # --------------------------------------------------------------------------------------- map --
@@ -622,98 +785,128 @@ def icb_shapes() -> list[dict]:
     return out
 
 
-def icb_map() -> None:
+def map_values(pick: str, change: bool = False) -> tuple[pd.Series, str, str]:
+    """(a value per ICB, what it is, its unit) for the map."""
+    if pick == "priority":
+        return ranking().set_index("ods_code").score, "Priority score", ""
+    if change:
+        m = _shifts(doc_choice())
+        return m[m.theme == pick].set_index("ods_code").change, "Change, points", ""
+    r = reading().only("icb", f_since())
+    pages = r.read.groupby("ods_code").pages.sum()
+    s = tracking.share(r, ["ods_code"], [pick]).set_index("ods_code").share
+    return s[pages.reindex(s.index) >= 30], "Share of pages", "%"
+
+
+def england(pick: str, height: int, key: str, change: bool = False) -> pd.DataFrame:
+    """The map. Clicking an area opens that board. Returns what is on it, as a table."""
     shapes = icb_shapes()
     if not shapes:
         st.info("The boundary file config/geo/icb-2026.geojson is missing.")
-        return
-    st.subheader("Integrated care boards across England")
-    options = {"priority": "Priority score"} | LABEL
-    a, _ = st.columns([1, 2])
-    pick = a.selectbox("Colour by", list(options), format_func=options.get)
+        return pd.DataFrame()
+    vals, title, suffix = map_values(pick, change)
     icbs = orgs()
     icbs = icbs[icbs.org_type == "icb"]
-    if pick == "priority":
-        vals, unit = ranking().set_index("ods_code").score, "Priority score"
-    else:
-        df = scores(f_since())
-        g = df[df.theme == pick].groupby("ods_code").agg(score=("score", "sum"), meetings=("meeting_date", "nunique"))
-        vals, unit = g.score / g.meetings, "Score per meeting"
-    st.caption(("Position among ICBs, 0 to 100. " if pick == "priority" else f"{PERIODS[st.session_state.get('f_months', 12)]}. ")
-               + "Click an area or tick a row to open that board. Grey means no dated board paper in the period. "
-               "Trusts are not mapped because their areas overlap. Boundaries: Office for National Statistics, April 2026.")
     code_of, name_of = {_icb_key(n): c for c, n in zip(icbs.ods_code, icbs.name)}, dict(zip(icbs.ods_code, icbs.name))
     feats = []
     for s in shapes:
         code = code_of.get(s["name"])
         v = vals.get(code) if code else None
-        feats.append(s | {"ods_code": code, "organisation": name_of.get(code, "Not in the organisation list"),
-                          "value": None if v is None or pd.isna(v) else round(float(v), 1)})
-    left, right = st.columns([3, 2])
+        v = None if v is None or pd.isna(v) else round(float(v), 2)
+        shown = "No recent papers" if v is None else tracking.pct(v) if suffix else f"{v:+.1f} points" if change else f"{v:.0f}"
+        feats.append(s | {"ods_code": code, "organisation": name_of.get(code, "Not in the organisation list"), "value": v, "shown": shown})
+    hit = chart(charts.england(feats, title, height, suffix, change), f"map_{key}_{pick}_{change}", "area")
+    if hit and hit.get("ods_code"):
+        open_org(hit["ods_code"], None if pick == "priority" else pick)
+    return pd.DataFrame([{"ods_code": f["ods_code"], "Board": f["organisation"], title: f["value"]} for f in feats if f["ods_code"]])
+
+
+def icb_map(height: int = 520, key: str = "home") -> None:
+    options = {"priority": "Priority score"} | LABEL
+    pick = st.selectbox("Colour the map by", list(options), format_func=options.get, key=f"map_pick_{key}", label_visibility="collapsed")
+    england(pick, height, key)
+    st.caption("Integrated care boards. Click an area to open it.")
+
+
+def map_page():
+    head("Map", "Where a theme is getting attention, and where that is changing. Click an area to open that board.")
+    if empty_state():
+        return
+    options = {"priority": "Priority score"} | LABEL
+    a, b = st.columns([2, 1], vertical_alignment="center")
+    pick = a.selectbox("Colour by", list(options), format_func=options.get, label_visibility="collapsed")
+    how = "Now"
+    if pick != "priority":
+        how = b.segmented_control("Show", ["Now", "3-month change"], default="Now", label_visibility="collapsed") or "Now"
+    left, right = split("map", [3, 2])
     with left:
-        sel = alt.selection_point(name="area", fields=["ods_code"])
-        ev = st.altair_chart(
-            alt.Chart(alt.Data(values=feats)).mark_geoshape(stroke=SURFACE, strokeWidth=1).encode(
-                color=alt.condition("isValid(datum.value)", alt.Color("value:Q", scale=alt.Scale(range=SEQ), legend=alt.Legend(title=unit, orient="top-left")),
-                                    alt.value(EMPTY)),
-                tooltip=[alt.Tooltip("organisation:N", title="Board"), alt.Tooltip("value:Q", title=unit)],
-            ).project(type="mercator").add_params(sel).properties(height=640),
-            width="stretch", on_select="rerun", key=f"map_{pick}_{nav()}",
-        )
-        hit = _picked(ev, "area")
-        if hit and hit.get("ods_code"):
-            open_org(hit["ods_code"], None if pick == "priority" else pick)
+        table = england(pick, 720, "page", how != "Now")
+    if table.empty:
+        return
+    unit = table.columns[-1]
     with right:
-        table = pd.DataFrame([{"ods_code": f["ods_code"], "Board": f["organisation"], unit: f["value"]} for f in feats if f["ods_code"]])
-        table = table.sort_values(unit, ascending=False, na_position="last").reset_index(drop=True)
-        top = float(table[unit].max()) if table[unit].notna().any() else 1.0
-        clickable(table[["Board", unit]], table.ods_code, f"maptable_{pick}", height=640,
-                  themes=None if pick == "priority" else pd.Series([pick] * len(table)),
-                  column_config={"Board": st.column_config.TextColumn(width="medium"),
-                                 unit: st.column_config.ProgressColumn(min_value=0, max_value=max(top, 1.0), format="%.0f")})
+        table = table.assign(Board=table.Board.map(tracking.short)).sort_values(unit, ascending=False, na_position="last").reset_index(drop=True)
+        top = max(float(table[unit].max()) if table[unit].notna().any() else 1.0, 0.1)
+        bar = (st.column_config.NumberColumn(format="%+.1f", width=112) if how != "Now" else
+               st.column_config.ProgressColumn(min_value=0, max_value=top, format="%.0f" if pick == "priority" else "%.1f%%", width=112))
+        clickable(table[["Board", unit]], table.ods_code, f"maptable_{pick}_{how}", height=720,
+                  themes=None if pick == "priority" else pd.Series([pick] * len(table)), column_config={"Board": st.column_config.TextColumn(width=190), unit: bar})
+    st.caption(("Blue areas are writing about it more than three months ago, red areas less. " if how != "Now" else "")
+               + "Grey means too few recent pages. Trusts are not mapped because their areas overlap. Boundaries: Office for National Statistics, April 2026.")
 
 
 def search():
-    st.title("Search")
+    head("Search", "Every page of every paper. Click a result to open the original at that page.")
     if empty_state():
         return
-    term = st.text_input("Search every page of every paper", placeholder='e.g. "waiting list" recovery')
-    st.caption('Use quotes for an exact phrase, OR between alternatives, and * for word endings (recruit*). '
-               'The organisation type and period in the sidebar apply; undated documents are always included.')
+    examples = TAX.about.get("searches") or []
+    term = st.text_input("Search", placeholder='e.g. "waiting list" recovery', label_visibility="collapsed", icon=":material/search:", key="search_box")
     if not term:
-        if examples := TAX.about.get("searches"):
-            st.markdown("Searches to try: " + " · ".join(f"`{e}`" for e in examples))
+        st.caption("Use quotes for an exact phrase, OR between alternatives, and * for word endings (recruit*).")
+        if examples:
+            st.markdown("**Try**")
+
+            def fill():
+                st.session_state.search_box = st.session_state.search_example or ""
+
+            st.pills("Examples", examples, key="search_example", on_change=fill, label_visibility="collapsed")
         return
     df, total = find.search(ENGINE, term, since_iso(), f_type())
     if df.empty:
         st.info("No pages match. Try fewer words, OR between alternatives, or a longer period in the sidebar.")
         return
-    shown = f". These are the {len(df)} best matches, from" if total > len(df) else " across"
-    st.write(f"{total:,} pages{shown} {df.organisation.nunique()} organisations")
-    excerpt_cards(df, "search", limit=60)
+    who = find.by_organisation(ENGINE, term, since_iso(), f_type())
+    st.markdown(f"**{total:,} pages** across **{len(who)} organisations**" + (f", best {len(df)} listed" if total > len(df) else ""))
+    left, right = split("search", [3, 2])
+    with right:
+        st.subheader("Who mentions it most")
+        lead = who[who.read >= tracking.MIN_PAGES].sort_values("share", ascending=False).head(12)
+        if len(lead):
+            hit = chart(charts.bars(lead, "organisation", "share", "ods_code"), f"searchbar_{term}", "bar")
+            st.caption("Share of each organisation's pages in this period.")
+            if hit and hit.get("ods_code"):
+                open_org(hit["ods_code"])
+    with left:
+        spread = df.assign(n=df.groupby("ods_code").cumcount()).sort_values("n", kind="stable")  # one from each organisation before seconds
+        excerpt_cards(spread.reset_index(drop=True), "search", limit=40)
 
 
 def signals():
-    st.title("Signals")
+    head("Signals", "Passages and figures the rules picked out. They are prompts to read, not conclusions.")
     if empty_state():
         return
-    st.caption("Rule-based flags. They point at passages worth reading; they are not conclusions. Tick a row to open the organisation.")
-    kinds = st.multiselect("Type", list(SIGNAL_NAMES), format_func=SIGNAL_NAMES.get)
     df = by_type(signals_frame())
     if f_since():
         when = pd.to_datetime(df.meeting_date)
         df = df[when.isna() | (when >= pd.Timestamp(f_since()))]
-    if kinds:
-        df = df[df.signal_type.isin(kinds)]
-    df = collapse(df)
-    counts = df.signal_type.value_counts()
-    if len(counts):
-        st.markdown(" ".join(f":{SIGNAL_COLOUR.get(s, 'orange')}-badge[{_plain(SIGNAL_NAMES.get(s, s))} {n}]" for s, n in counts.items()))
-    signals_table(df, "allsig", limit=500, height=620)
+    if df.empty:
+        st.info("No signals in this period.")
+        return
+    signal_picker(df, "allsig", 700, detail=True)
 
 
 def coverage():
-    st.title("Coverage and health")
+    head("Coverage and health", "What has been collected from each organisation, and what needs a person.")
     df = q("""SELECT o.ods_code, o.name, o.org_type,
                      (SELECT GROUP_CONCAT(DISTINCT s.status) FROM sources s WHERE s.ods_code = o.ods_code AND s.enabled) AS listing,
                      (SELECT MAX(s.last_ok) FROM sources s WHERE s.ods_code = o.ods_code) AS last_ok,
@@ -745,9 +938,9 @@ def coverage():
     df["State"] = df.apply(state, axis=1)
     df = by_type(df)
     counts = df.State.value_counts()
-    cols = st.columns(len(counts))
+    cols = tiles("coverage", max(len(counts), 1))
     for col, (name, n) in zip(cols, counts.items()):
-        col.metric(name, int(n))
+        col.metric(name, int(n), border=True)
     only = st.toggle("Only show organisations needing attention")
     view = df[df.State != "OK"] if only else df
     st.dataframe(
@@ -755,7 +948,7 @@ def coverage():
             "ods_code": "ODS", "name": "Organisation", "analysed": "Analysed", "waiting": "Waiting", "failed": "Failed",
             "blocked": "Blocked", "no_text_pages": "Pages without text", "latest": "Latest meeting",
             "last_ok": "Listing last read", "problem": "Problem"}),
-        hide_index=True, width="stretch", height=600,
+        hide_index=True, width="stretch", height=600, column_config={"State": st.column_config.TextColumn(width=135)},
     )
     st.caption(f"For blocked sites, save the PDFs into `{settings.INBOX_DIR}/<ODS code>/` and run `uv run papers ingest`.")
     nat = q("""SELECT dataset AS Dataset, release AS Release, fetched_at AS Fetched, rows_loaded AS "Figures loaded", release_url AS Source
@@ -792,7 +985,7 @@ def coverage():
 
 
 def export():
-    st.title("Export")
+    head("Export", "One row per organisation, for a spreadsheet or your CRM.")
     if empty_state():
         return
     st.caption("One row per organisation with its top themes, rising themes, signals and key excerpts over the last 12 months. "
@@ -820,12 +1013,9 @@ def published_figures(ods_code: str, org_type: str) -> None:
     """Figures NHS England publishes for this organisation, set against others of its type."""
     m = q("""SELECT dataset, measure, label, period, value FROM metrics WHERE ods_code = :c ORDER BY period""", c=ods_code)
     if m.empty:
+        st.info("No published figures have been loaded for this organisation.")
         return
     kind = settings.org_type_label(org_type).lower() + "s"
-    st.subheader("Published figures")
-    st.caption(f"From national datasets (config/national.yaml), against the middle value for {kind}. Position runs from the lowest "
-               f"of the {kind} (0) to the highest (100); whether high is good depends on the measure. "
-               "Counts are not adjusted for population, so larger organisations sit higher.")
     m["period"] = pd.to_datetime(m.period)
     latest = m.sort_values("period").groupby(["dataset", "measure"]).tail(1)
     peers = peer_figures(org_type)
@@ -840,26 +1030,36 @@ def published_figures(ods_code: str, org_type: str) -> None:
         rows.append({"Measure": r.label, "Month": r.period.strftime("%b %Y"), "This organisation": _num(r.value),
                      "Middle value": _num(mid) if mid is not None else "", "Against the middle": [gap], "Position": pos,
                      "Compared with": len(others), "Dataset": r.dataset})
+    stands_out = sorted((x for x in rows if x["Position"] is not None and (x["Position"] >= 80 or x["Position"] <= 20)
+                         and x["Against the middle"][0] in ("Above", "Below")), key=lambda x: -abs(x["Position"] - 50))[:4]
+    if stands_out:
+        st.subheader("Where it stands out")
+        for col, x in zip(tiles("figures", 4), stands_out):
+            with col.container(border=True, height="stretch"):
+                st.html(f'<div class="score" style="text-align:left"><b>{escape(x["This organisation"])}</b><span>typical {escape(x["Middle value"])}</span></div>')
+                st.markdown(_plain(x["Measure"]))
+                st.caption(f"{x['Against the middle'][0]} {x['Position'] if x['Position'] >= 80 else 100 - x['Position']:.0f}% of {kind}, {x['Month']}")
+    st.subheader("Every measure")
+    st.caption(f"National figures against the middle value for {kind}. Position runs from the lowest of the {kind} (0) to the highest (100); whether high "
+               "is good depends on the measure. Counts are not adjusted for population, so larger organisations sit higher.")
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=min(520, 38 * (len(rows) + 1) + 4), column_config={
         "Measure": st.column_config.TextColumn(width="large"),
         "Position": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d"),
         "Against the middle": st.column_config.MultiselectColumn(options=["Above", "Below", "About the same", "Too few to compare"],
                                                                 color=["orange", "blue", "gray", "gray"])})
-    m["panel"] = m.label.str.slice(0, 70)
-    if m.groupby("panel").period.nunique().max() > 1:
-        with st.expander("Trends over time"):
-            st.caption("Each panel has its own scale; hover for values. Small numbers are suppressed by the publisher and show as gaps.")
-            st.altair_chart(
-                alt.Chart(m).mark_line(color=BLUE, point=alt.OverlayMarkDef(size=30, color=BLUE)).encode(
-                    x=alt.X("period:T", title=None, axis=alt.Axis(format="%b %y", labelAngle=0, tickCount=4)),
-                    y=alt.Y("value:Q", title=None, scale=alt.Scale(zero=True)),
-                    tooltip=[alt.Tooltip("label", title="Measure"), alt.Tooltip("period:T", title="Month ending", format="%d %b %Y"),
-                             alt.Tooltip("value", format=",.0f", title="Value")],
-                ).properties(width=220, height=110).facet(
-                    facet=alt.Facet("panel:N", title=None, header=alt.Header(labelFontSize=11, labelAnchor="start", labelLimit=230)),
-                    columns=3,
-                ).resolve_scale(y="independent"),
-            )
+    m["label"] = m.measure.map(dict(zip(latest.measure, latest.label)))  # publishers reword a measure now and then
+    long = m.groupby("measure").filter(lambda g: g.period.nunique() > 3)
+    if long.empty:
+        return
+    st.subheader("Over time")
+    st.caption(f"This organisation beside the middle value for {kind}. Each chart has its own scale. Small numbers are held back by the publisher and show as gaps.")
+    typical = q("""SELECT m.measure, m.period, m.value FROM metrics m JOIN organisations o ON o.ods_code = m.ods_code
+                   WHERE o.org_type = :t AND o.status = 'active'""", t=org_type)
+    typical = typical[typical.measure.isin(long.measure)].groupby(["measure", "period"], as_index=False).value.median()
+    typical["period"], typical["label"] = pd.to_datetime(typical.period), typical.measure.map(dict(zip(long.measure, long.label)))
+    name = "Middle value"
+    key_to(name, "This organisation")
+    chart(charts.figures(pd.concat([long.assign(who="This organisation"), typical.assign(who=name)])[["label", "period", "value", "who"]], name), f"figures_{ods_code}")
 
 
 # ------------------------------------------------------------------------------------ manage --
@@ -1368,7 +1568,7 @@ def edit_themes():
 
 
 def manage():
-    st.title("Manage")
+    head("Manage")
     tabs = st.tabs(["Failure log", "Themes", "Edit organisation", "Add organisation and mergers", "Run", "Storage"])
     with tabs[0]:
         failure_log()
@@ -1384,22 +1584,26 @@ def manage():
         storage_tab()
 
 
-ORG_PAGE = st.Page(organisation, title="Organisations", url_path="organisation")
-page = st.navigation({
-    "Act": [
-        st.Page(this_week, title="This week", url_path="this-week", default=True),
-        st.Page(signals, title="Signals", url_path="signals"),
-        st.Page(export, title="Export", url_path="export"),
+ORG_PAGE = st.Page(organisation, title="Organisations", url_path="organisation", icon=":material/apartment:")
+FILTERED = {
+    "Briefing": [
+        st.Page(this_week, title="This week", url_path="this-week", default=True, icon=":material/today:"),
+        st.Page(signals, title="Signals", url_path="signals", icon=":material/flag:"),
     ],
     "Explore": [
         ORG_PAGE,
-        st.Page(themes, title="Themes", url_path="themes"),
-        st.Page(search, title="Search", url_path="search"),
+        st.Page(map_page, title="Map", url_path="map", icon=":material/map:"),
+        st.Page(themes, title="Themes", url_path="themes", icon=":material/topic:"),
+        st.Page(search, title="Search", url_path="search", icon=":material/search:"),
     ],
+}
+page = st.navigation(FILTERED | {
     "Upkeep": [
-        st.Page(coverage, title="Coverage and health", url_path="coverage"),
-        st.Page(manage, title="Manage", url_path="manage"),
+        st.Page(export, title="Export", url_path="export", icon=":material/download:"),
+        st.Page(coverage, title="Coverage and health", url_path="coverage", icon=":material/monitor_heart:"),
+        st.Page(manage, title="Manage", url_path="manage", icon=":material/settings:"),
     ],
-})
-sidebar_filters()
+}, expanded=True)
+if page.url_path not in ("export", "coverage", "manage"):
+    sidebar_filters()
 page.run()

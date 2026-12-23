@@ -35,6 +35,14 @@ def plain_query(typed: str) -> str:
     return " ".join(parts)
 
 
+def _tolerant(run, typed: str):
+    """Run a query as typed, or as plain words if the index cannot read it."""
+    try:
+        return run(typed)  # brackets and NEAR() work for those who know them
+    except OperationalError:
+        return run(plain_query(typed) or '""')
+
+
 def search(engine, typed: str, since: str = "0000-01-01", org_type: str | None = None) -> tuple[pd.DataFrame, int]:
     """(the best matching pages, how many match in all). The filters apply before the best are chosen."""
     def run(query: str) -> tuple[pd.DataFrame, int]:
@@ -45,7 +53,20 @@ def search(engine, typed: str, since: str = "0000-01-01", org_type: str | None =
                                            snippet(pages_fts, 0, '**', '**', ' … ', 48) AS snippet
                                     {_FROM} ORDER BY bm25(pages_fts) LIMIT {LIMIT}"""), engine, params=params), total
 
-    try:
-        return run(typed)  # brackets and NEAR() work for those who know them
-    except OperationalError:
-        return run(plain_query(typed) or '""')
+    return _tolerant(run, typed)
+
+
+def by_organisation(engine, typed: str, since: str = "0000-01-01", org_type: str | None = None) -> pd.DataFrame:
+    """How much of what each organisation published matches: `pages` matching, of `read`, as a percentage `share`."""
+    def run(query: str) -> pd.DataFrame:
+        params = {"t": query, "s": since, "type": org_type}
+        with engine.connect() as c:
+            found = c.execute(text(f"SELECT o.ods_code, o.name, COUNT(*) {_FROM} GROUP BY o.ods_code"), params).all()
+            read = dict(c.execute(text("""SELECT d.ods_code, SUM(d.page_count) FROM documents d WHERE d.status = 'analysed'
+                                          AND (d.meeting_date IS NULL OR d.meeting_date >= :s) GROUP BY d.ods_code"""), {"s": since}).all())
+        df = pd.DataFrame(found, columns=["ods_code", "organisation", "pages"])
+        df["read"] = df.ods_code.map(read).fillna(0).astype(int)
+        df["share"] = (100 * df.pages / df["read"].where(df["read"] > 0)).fillna(0.0)
+        return df.sort_values("pages", ascending=False).reset_index(drop=True)
+
+    return _tolerant(run, typed)

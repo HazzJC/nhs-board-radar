@@ -70,12 +70,13 @@ few minutes. On a Mac you can switch on **Every week, by itself** on the same ta
 
 | Group | Page | What it is for |
 |---|---|---|
-| Act | This week | What is new, and a ranked list of who to look at first |
-| Act | Signals | Every flag the rules have raised, such as a product you follow being named in a paper |
-| Act | Export | One row per organisation, as a spreadsheet for the CRM |
-| Explore | Organisations | A one-page briefing on one organisation |
-| Explore | Themes | One theme across everyone, all themes as a grid, or a map of England |
-| Explore | Search | Search every page of every paper for any words |
+| Briefing | This week | What is new, who to look at first with the words that put them there, and which topics are growing |
+| Briefing | Signals | Every flag the rules have raised, such as a product you follow being named in a paper |
+| Explore | Organisations | A briefing on one organisation: why now, how it compares, each meeting, the evidence, national figures and its papers |
+| Explore | Map | Any theme across England's integrated care boards, now or as a change over three months |
+| Explore | Themes | One theme across everyone, or all themes as a grid |
+| Explore | Search | Search every page of every paper, and see who mentions it most |
+| Upkeep | Export | One row per organisation, as a spreadsheet for the CRM |
 | Upkeep | Coverage and health | Which organisations are being collected properly |
 | Upkeep | Manage | Fix failures, edit themes and organisations, start a collection, save space |
 
@@ -83,7 +84,12 @@ Ticking a row in a table, or clicking a cell, bar or map area in a chart, opens 
 The three filters in the left-hand panel (organisation type, period, documents counted) apply to
 every page.
 
-**Reading the numbers.** A *score* counts how often a theme's words appear, with rarer and more
+**Reading the numbers.** Charts and maps show the *share of pages* that mention a theme at least once: 9% means nine
+pages in every hundred. A long pack and a short one can be compared, so a rise means boards are writing about it more,
+not that more papers were collected. Changes over three months only include organisations with at least 100 pages in both periods,
+and are given in *points*: from 5% to 8% is up 3 points.
+
+The priority ranking works differently. A *score* counts how often a theme's words appear, with rarer and more
 telling words counting for more. It measures how much a board talks about something. It does not say
 whether the board is for or against it, or whether it will buy anything. Always open the page behind
 an excerpt before acting on it.
@@ -202,7 +208,7 @@ which. To stop such a theme counting, set its weight to 0 instead.
 - Prefer phrases to single words: `vacancy rate` rather than `vacancy`.
 - Include the variants boards really use: the full phrase, the acronym, and common alternatives.
 - Avoid words that appear in every paper (`risk`, `quality`, `patients`).
-- After a change, look at the theme's **Strongest excerpts** on the Themes page. If the top excerpts
+- After a change, look at **In their own words** on the Themes page. If the top excerpts
   are off topic, find the word responsible and remove it or tick it as needing another match.
 
 ### Undoing a change
@@ -271,8 +277,8 @@ reasons.
 - **Acronyms with several meanings** can be miscounted, even with the "needs another match" option.
 - **Nobody has measured how accurate the tagging is.** No sample of pages has been checked by hand
   against the tags, so there is no figure for how much is missed or wrongly included.
-- **Long papers score higher** simply because they have more pages. The grid on the Themes page shows
-  shares to allow for this; the raw scores do not.
+- **Long papers score higher** simply because they have more pages. Charts and maps show a share of
+  pages to allow for this; the priority score does not.
 
 **Dates and document types**
 
@@ -324,8 +330,10 @@ Set up NHS Board Radar.command   installs uv, Python, the libraries and Chromium
 Start NHS Board Radar.command    runs the dashboard on localhost:8501, setting up first if needed (both have .bat versions)
 packaging/                    the Windows installer, the Mac download and the check that opens them
 config/                       what to track: organisations, listing pages, themes, document types, national datasets
+src/paperscraper/charts.py    the dashboard's charts and their colours
+src/paperscraper/tracking.py  share of pages by theme, over time and against other organisations
 src/paperscraper/             the tool: one module per stage (discover, http, extract, analyse, signals, priority, digest ...)
-dashboard/app.py              the dashboard, one function per page
+dashboard/app.py              the dashboard, one function per page (font and logo in dashboard/static, colours in .streamlit/config.toml)
 tests/                        pytest; no test touches the network
 data/                         everything collected; not in git
 ```

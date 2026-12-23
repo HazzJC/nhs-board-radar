@@ -255,6 +255,8 @@ Treat the output as a way to find passages worth reading, not as a complete reco
 
 ### How it works in detail
 
+<img src="how-it-works.svg" alt="The five stages: find the board papers page, download new papers, read them page by page, tag pages against themes, and summarise into a ranked list" width="100%">
+
 1. **Registry.** `config/organisations.csv` lists the organisations (from the NHS Organisation Data
    Service, including which ICBs were abolished and what replaced them). `config/sources.yaml`
    lists each one's board-paper listing pages and is meant to be edited by hand.
@@ -425,11 +427,12 @@ beside older papers. `meeting_date_from` in each paper's `metadata.json` says wh
 The dashboard opens on **This week**: new documents, new signals and a ranked list of who to look at
 first, with the reasons. `papers digest` writes the same thing to `data/digests/digest-<date>.md`.
 
-The sidebar groups pages by task: **Act** (This week, Signals, Export), **Explore** (Organisations, Themes,
-Search) and **Upkeep** (Coverage and health, Manage). The organisation type, period and documents-counted
-filters sit under the page list. Ticking a table row, or clicking a heat-map cell, a bar
-or an area of the map, opens that organisation's briefing at the theme you clicked. The map of integrated
-care boards (Themes, Map view) uses Office for National Statistics boundaries for April 2026, kept in
+The sidebar groups pages by task: **Briefing** (This week, Signals), **Explore** (Organisations, Map, Themes, Search) and
+**Upkeep** (Export, Coverage and health, Manage). The filters under the page list are organisation type, period and
+documents counted. Clicking a name, a table row, a bar, a grid cell or an area of the map opens that organisation, at the passages behind the
+theme you clicked. Charts and maps show the share of pages mentioning a theme (`tracking.py`), so papers of any length compare;
+three-month changes only include organisations with at least 100 pages in both periods. The map of integrated
+care boards uses Office for National Statistics boundaries for April 2026, kept in
 `config/geo/icb-2026.geojson`; replace that file when boards merge again.
 
 The priority score blends three positions among organisations of the same type, each 0 to 100: what
