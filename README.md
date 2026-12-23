@@ -567,7 +567,7 @@ NHS Board Radar is a new codebase, written from scratch in late 2026.
 The idea of collecting board papers this way came from
 [board_paper_scraper](https://github.com/rishan-doccla/board_paper_scraper) by Rishan Rahman
 ([rishan-doccla](https://github.com/rishan-doccla)) and Simona Lihosithova ([smlht](https://github.com/smlht)),
-and from [NHSTrustPaperScraper](https://github.com/HazzJC/NHSTrustPaperScraper), which was built on top of it.
+and from NHSTrustPaperScraper, an earlier project built on top of it that is no longer public.
 No code from either project is included here. Their lists of trust and ICB website addresses were used once
 as a starting point for `config/sources.yaml`; every listing has since been re-checked or replaced.
 
