@@ -1,5 +1,6 @@
-# Tests every change on Mac, Windows and Linux, builds the two downloads, and installs and opens each one on a
-# clean machine. Pushing a tag such as v1.0.0 also puts them in a draft release, to be checked and published by hand.
+# Tests every change on Windows and Linux, builds the two downloads, and installs and opens the Windows one on a
+# clean machine. Pushing a tag such as v1.0.0 also puts them in a draft release, to be published by hand once mac.yml
+# has passed. The Mac checks are separate because GitHub sometimes has no Mac free, which should not hold this up.
 name: Test and build
 
 on:
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -67,25 +68,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/*.exe, if-no-files-found: error }
 
-  mac:
-    runs-on: macos-latest
+  mac-download:
+    runs-on: ubuntu-latest  # it is only a zip of the files; mac.yml opens it on a Mac
     steps:
       - uses: actions/checkout@v4
-      - name: Build the download
-        run: |
+      - run: |
           python3 packaging/collect.py mac "build/NHS Board Radar"
           mkdir -p dist && cd build && zip -qry "../dist/NHS-Board-Radar-Mac.zip" "NHS Board Radar"
-      - name: Unzip it and open it, as a new user would
-        timeout-minutes: 15
-        run: |
-          mkdir "$HOME/new place" && unzip -q dist/NHS-Board-Radar-Mac.zip -d "$HOME/new place"
-          python3 packaging/open_and_check.py "$HOME/new place/NHS Board Radar"
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: dist/*.zip, if-no-files-found: error }
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, windows, mac]
+    needs: [test, windows, mac-download]
     runs-on: ubuntu-latest
     permissions:
       contents: write
