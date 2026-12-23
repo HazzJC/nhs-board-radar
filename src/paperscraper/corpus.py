@@ -407,7 +407,7 @@ def restore_documents(session) -> dict:
             kind=m.get("kind") or "other", doc_type=m.get("doc_type") or "board",
             meeting_date=date.fromisoformat(m["meeting_date"]) if m.get("meeting_date") else None, date_source=m.get("meeting_date_from"),
             status="fetched", sha256=m.get("sha256"), bytes=m.get("bytes"), file_ext=source.suffix.lstrip("."), version=m.get("version") or 1,
-            path=str(path.parent.relative_to(settings.CORPUS_DIR)), page_count=m.get("page_count"), ocr_pages=m.get("pages_without_text"),
+            path=path.parent.relative_to(settings.CORPUS_DIR).as_posix(), page_count=m.get("page_count"), ocr_pages=m.get("pages_without_text"),
             fetched_at=fetched, original_removed=datetime.fromisoformat(removed) if removed else None, **({"first_seen": fetched} if fetched else {}))
         session.add(doc)
         have_ids.add(doc.id)

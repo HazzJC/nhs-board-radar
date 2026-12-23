@@ -2,14 +2,14 @@
 
 NHS Board Radar collects the public board papers of NHS mental health trusts and integrated care boards,
 looks through every page for the topics you choose to follow, and shows who is talking about what in
-a dashboard in your web browser. It runs entirely on one Mac.
+a dashboard in your web browser. It runs entirely on your own computer.
 
-This guide is for someone using or looking after the tool. The [README](README.md) is the technical
-reference for the commands and settings.
+This guide is for someone using or looking after the tool. The [technical reference](docs/REFERENCE.md)
+covers the commands and settings.
 
 | If you want to | Go to |
 |---|---|
-| Install it on a Mac | [1. Setting it up](#1-setting-it-up) |
+| Install it | [1. Setting it up](#1-setting-it-up) |
 | Use it week to week | [2. Using it](#2-using-it) |
 | Understand what it does and what leaves your Mac | [3. How it works](#3-how-it-works-locally-and-offline) |
 | Add, change or remove a theme | [4. Themes](#4-themes) |
@@ -20,26 +20,29 @@ reference for the commands and settings.
 
 ## 1. Setting it up
 
-These steps are for a Mac. For a Windows PC, follow the Windows section of the [README](README.md#windows);
-the rest of this guide applies to both, except that scanned pages are only read on a Mac.
+You need a Mac, or a PC with Windows 10 or 11, an internet connection, and about 8 GB of free disk space (1 GB for
+the software, the rest for the papers it collects). You do not need an administrator password. This guide says "Mac"
+in places, but everything applies to Windows too unless it says otherwise.
 
-You need a Mac, an internet connection for the set-up, and about 8 GB of free disk space (1 GB for
-the software, the rest for the papers it collects). You do not need an administrator password.
+**On Windows**
 
-1. Put the project folder somewhere permanent, such as your Documents folder. Do not move it
-   afterwards; if you do, run step 2 again.
-2. Open the folder and double-click **Set up NHS Board Radar.command**. A black-and-white Terminal
-   window opens and works through four steps. It takes a few minutes. Wait for `ALL DONE`.
-3. Double-click **Start NHS Board Radar.command**. Your web browser opens the dashboard.
-4. The first time, the dashboard is empty. Go to **Manage**, open the **Run** tab and press
-   **Collect everything now**. Allow about an hour for the first collection. Press **Refresh** to
-   watch progress.
+1. Download [the Windows installer](https://github.com/HazzJC/nhs-board-radar/releases/latest/download/NHS-Board-Radar-Windows-Setup.exe) and open it.
+   If you see "Windows protected your PC", choose **More info**, then **Run anyway**.
+2. Double-click **NHS Board Radar** on your desktop.
 
-**If macOS refuses to open the file** ("cannot be opened because it is from an unidentified
-developer", or "Apple could not verify"): this happens when the folder arrived by download, email or
-AirDrop. Right-click the file, choose **Open**, then **Open** again. On newer versions of macOS, go
-to System Settings, Privacy & Security, scroll down and press **Open Anyway**. You only do this once
-for each of the two files.
+**On a Mac**
+
+1. Download [the Mac version](https://github.com/HazzJC/nhs-board-radar/releases/latest/download/NHS-Board-Radar-Mac.zip), unzip it, and put the folder
+   somewhere permanent, such as Documents.
+2. Open the folder and double-click **Start NHS Board Radar.command**. If your Mac refuses, go to System Settings, Privacy &
+   Security, scroll down and press **Open Anyway**. On older versions of macOS, right-click the file and choose **Open**.
+
+**Then, on either**
+
+1. The first time, a window of scrolling text appears while the tool sets itself up. It takes a few minutes. Your web browser
+   then opens the dashboard.
+2. The dashboard is empty to begin with. Go to **Manage**, open the **Run** tab and press **Collect everything now**. Allow
+   about an hour for the first collection. Press **Refresh** to watch progress.
 
 **What the set-up installs.** Everything goes into the project folder or your own user account:
 
@@ -56,7 +59,7 @@ months again, but the history of older papers and of how rankings moved is lost.
 
 ## 2. Using it
 
-**Starting and stopping.** Double-click **Start NHS Board Radar.command**. Keep the Terminal window
+**Starting and stopping.** Double-click the **NHS Board Radar** icon (on a Mac, **Start NHS Board Radar.command**). Keep the text window
 that appears open while you work; closing it stops the tool. Nothing is lost when it stops.
 
 **Collecting new papers.** NHS Board Radar only collects when asked. Once a week, go to **Manage**,
@@ -225,7 +228,7 @@ the comments in the file explain each setting. This is a job for someone comfort
 | Signal rules and priority weights | `config/taxonomy.yaml` | Yes |
 | Which kinds of document are recognised | `config/document_types.yaml` | Yes |
 | Which national datasets are loaded | `config/national.yaml` | Yes |
-| How far back to collect, speed, text recognition | A file called `.env`; see "Settings" in the README | Yes |
+| How far back to collect, speed, text recognition | A file called `.env`; see "Settings" in the [technical reference](docs/REFERENCE.md#settings-env) | Yes |
 | How anything is calculated or displayed | The code; see section 8 | Yes |
 
 The files in `config` (or your own in `private`) are plain text and hold every decision about *what* to track. The code
@@ -299,8 +302,7 @@ reasons.
 
 | What you see | What to do |
 |---|---|
-| The dashboard does not open | Double-click **Start NHS Board Radar.command** again and read the last lines in the Terminal window |
-| "NHS Board Radar has not been set up on this Mac yet" | Double-click **Set up NHS Board Radar.command** |
+| The dashboard does not open | Start it again and read the last lines in the text window. If it mentions an error, run the set-up file: on Windows, **Repair NHS Board Radar** in the Start menu; on a Mac, **Set up NHS Board Radar.command** |
 | Set-up stops with "SET-UP DID NOT FINISH" | Check the internet connection and run it again; it carries on from where it stopped |
 | The dashboard is empty | Manage, Run, **Collect everything now** |
 | Charts did not change after editing a theme | Manage, Themes, **Read the papers again now**, then Refresh on the Run tab |
@@ -319,7 +321,8 @@ tool behaves.
 
 ```
 Set up NHS Board Radar.command   installs uv, Python, the libraries and Chromium
-Start NHS Board Radar.command    runs the dashboard on localhost:8501
+Start NHS Board Radar.command    runs the dashboard on localhost:8501, setting up first if needed (both have .bat versions)
+packaging/                    the Windows installer, the Mac download and the check that opens them
 config/                       what to track: organisations, listing pages, themes, document types, national datasets
 src/paperscraper/             the tool: one module per stage (discover, http, extract, analyse, signals, priority, digest ...)
 dashboard/app.py              the dashboard, one function per page

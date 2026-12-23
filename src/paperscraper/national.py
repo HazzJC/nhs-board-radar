@@ -326,7 +326,7 @@ def fetch_dataset(session, fetcher: Fetcher, key: str, cfg: dict, load: bool = T
     except (Blocked, FetchError) as e:
         return Result(key, f"download failed: {e}", True)
     rec = have or NationalFile(dataset=key, url=url)
-    rec.release, rec.release_url, rec.path = release or text, release_url, str(dest.relative_to(settings.NATIONAL_DIR))
+    rec.release, rec.release_url, rec.path = release or text, release_url, dest.relative_to(settings.NATIONAL_DIR).as_posix()
     rec.sha256, rec.bytes, rec.fetched_at = dl.sha256, dl.size, utcnow()
     session.add(rec)
     session.flush()
@@ -358,7 +358,7 @@ def use_local_copy(session, key: str, cfg: dict, load: bool = True, reload: bool
     rec = session.query(NationalFile).filter_by(dataset=key, url=meta["source_url"]).first()
     if rec is None:
         rec = NationalFile(dataset=key, url=meta["source_url"], release=meta.get("release"), release_url=meta.get("release_page"),
-                           path=str(path.relative_to(settings.NATIONAL_DIR)), sha256=meta.get("sha256"), bytes=meta.get("bytes"),
+                           path=path.relative_to(settings.NATIONAL_DIR).as_posix(), sha256=meta.get("sha256"), bytes=meta.get("bytes"),
                            fetched_at=datetime.fromisoformat(meta["fetched_at"]) if meta.get("fetched_at") else utcnow())
         session.add(rec)
         session.flush()

@@ -55,6 +55,16 @@ def test_editing_one_theme_leaves_the_rest_of_the_file_alone(taxonomy):
     assert themes.pending_marker().exists()
 
 
+def test_changing_the_shared_example_starts_a_private_copy(taxonomy, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(settings, "PRIVATE_DIR", tmp_path / "private")
+    themes.save_theme("second", {"label": "Mine", "terms": ["delta"]})
+    own = tmp_path / "private/taxonomy.yaml"
+    assert taxonomy.read_text() == SAMPLE and themes.load_raw()["themes"]["second"]["label"] == "Mine"
+    themes.remove_theme("second")  # later changes go to the copy
+    assert "second" not in yaml.safe_load(own.read_text())["themes"] and settings.TAXONOMY_YAML == own
+
+
 def test_a_new_theme_goes_after_the_last_one(taxonomy):
     key = themes.slug("Peer support & recovery", themes.load_raw()["themes"])
     themes.save_theme(key, {"label": "Peer support & recovery", "terms": ["peer support"], "capture_money": False, "boost": {}})

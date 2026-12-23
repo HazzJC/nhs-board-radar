@@ -47,7 +47,7 @@ DIGEST_DIR = DATA_DIR / "digests"
 
 def shown(path: Path) -> str:
     """A settings file's path as people see it: from the project folder where it is inside it."""
-    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+    return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
 
 
 ORG_TYPE_LABELS = {

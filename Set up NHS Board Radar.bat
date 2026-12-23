@@ -1,12 +1,13 @@
 @echo off
-rem Double-click this once on a new Windows PC. It installs everything NHS Board Radar needs, inside this
-rem folder and your own user account. It is safe to run again.
+rem Installs everything NHS Board Radar needs, inside this folder and your own user account. The Start file
+rem runs this by itself the first time. Double-click it to repair an installation; it is safe to run again.
 setlocal
 cd /d "%~dp0"
 set PYTHONUTF8=1
-set "PATH=%USERPROFILE%\.local\bin;%PATH%"
+set "PATH=%~dp0tools;%USERPROFILE%\.local\bin;%PATH%"
 
 echo Setting up NHS Board Radar in: %CD%
+echo This happens once and takes a few minutes. Lots of text will scroll past; that is normal.
 echo.
 
 echo Step 1 of 4: the tool that manages Python (uv)
@@ -34,8 +35,12 @@ echo Step 4 of 4: checking the organisation list and the database
 uv run papers registry sync
 if errorlevel 1 goto failed
 
+>".venv\ready.txt" echo %CD%
 echo.
-echo ALL DONE. To use NHS Board Radar, double-click "Start NHS Board Radar.bat".
+echo ALL DONE.
+echo.
+if defined NBR_FROM_START exit /b 0
+echo To use NHS Board Radar, double-click "Start NHS Board Radar.bat".
 echo.
 pause
 exit /b 0

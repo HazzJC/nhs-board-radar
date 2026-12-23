@@ -82,91 +82,11 @@ for k in range(3):
     s += f'<rect x="-7" y="-25" width="14" height="4" rx="1.5" fill="{GREEN}"/><rect x="-7" y="-19" width="10" height="4" rx="1.5" fill="{ORANGE}"/><rect x="-7" y="-13" width="12" height="4" rx="1.5" fill="{VIOLET}"/></g>'
     s += "</g></g>\n"
 
-FACTS = [("83", "organisations followed", BLUE), ("80,000", "pages read and searchable", GREEN), ("0", "pages sent to an AI service", ORANGE)]
+FACTS = [("83", "organisations followed", BLUE), ("100,000", "pages read and searchable", GREEN), ("0", "pages sent to an AI service", ORANGE)]
 for i, (num, label, col) in enumerate(FACTS):
     x = 40 + i * 380
     s += f'<g transform="translate({x} 438)"><rect width="360" height="70" rx="12" fill="{CARD}" stroke="{LINE}" stroke-width="1.5"/>'
     s += t(24, 36, num, 26, col, 700) + t(24, 57, label, 13.5, MUTED) + "</g>\n"
 s += "</svg>\n"
 (OUT / "how-it-works.svg").write_text(s)
-
-# ------------------------------------------------------------------ 2. sample output
-W, H, DUR = 1200, 640, 14
-s = head(W, H, "Sample output",
-         "An illustration of the dashboard: a ranked list of organisations with scores and reasons, and a briefing for one "
-         "organisation with its signals and a tagged excerpt linking to the page of the board paper. The data is illustrative.")
-s += t(48, 62, "What you get", 30, TEXT, 700)
-s += t(48, 92, "A ranked list of who to read first, and a briefing that takes you to the exact page.", 16, MUTED)
-
-
-def grow(width, begin):
-    return (f'<animate attributeName="width" values="0;{width};{width};0" keyTimes="0;0.07;0.97;1" dur="{DUR}s" '
-            f'begin="{begin}s" repeatCount="indefinite" calcMode="spline" keySplines="0.2 0.8 0.2 1;0 0 1 1;0.4 0 1 1"/>')
-
-
-def appear(begin, hold_to=0.97):
-    a = round(begin / DUR, 3)
-    b = round(a + 0.03, 3)
-    return f'<animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;{a};{b};{hold_to};1" dur="{DUR}s" repeatCount="indefinite"/>'
-
-
-# left: ranked list
-s += f'<g transform="translate(40 124)"><rect width="640" height="456" rx="14" fill="{CARD}" stroke="{LINE}" stroke-width="1.5"/>'
-s += t(24, 38, "Who to look at first", 18, TEXT, 700) + t(616, 38, "This week", 13, MUTED, 400, "end")
-s += t(24, 72, "RANK", 11, MUTED, 600) + t(74, 72, "ORGANISATION", 11, MUTED, 600) + t(340, 72, "SCORE", 11, MUTED, 600) + t(462, 72, "WHY", 11, MUTED, 600)
-s += f'<line x1="24" y1="84" x2="616" y2="84" stroke="{LINE}"/>'
-ROWS = [
-    ("1", "Northshire Partnership NHS FT", 98, "Name you follow", VIOLET),
-    ("2", "Eastvale and Marlow ICB", 93, "Money and staffing", ORANGE),
-    ("3", "Thornbury Mental Health NHS FT", 91, "Rising topic", BLUE),
-    ("4", "Calder and Wyre ICB", 86, "Reported deficit", ORANGE),
-    ("5", "Ashdown Healthcare NHS FT", 84, "Staffing and safety", ORANGE),
-    ("6", "Fenland and Ouse ICB", 79, "New topic", BLUE),
-]
-for i, (rank, org, score, why, col) in enumerate(ROWS):
-    y = 118 + i * 56
-    if i == 0:
-        s += f'<rect x="12" y="{y - 28}" width="616" height="48" rx="8" fill="{DIM}" opacity="1">{appear(3.2)}</rect>'
-    s += t(40, y, rank, 15, MUTED, 600, "middle") + t(74, y, org, 15, TEXT, 600 if i == 0 else 400)
-    s += f'<rect x="340" y="{y - 11}" width="90" height="9" rx="4.5" fill="{DIM}"/>'
-    s += f'<rect x="340" y="{y - 11}" width="{round(0.9 * score)}" height="9" rx="4.5" fill="{BLUE}">{grow(round(0.9 * score), round(0.4 + i * 0.25, 2))}</rect>'
-    s += t(438, y - 2, str(score), 13, TEXT, 600)
-    wch = round(7.6 * len(why) + 26)
-    s += f'<g opacity="1">{appear(1.6 + i * 0.25)}<rect x="462" y="{y - 17}" width="{wch}" height="24" rx="12" fill="{col}" fill-opacity="0.16" stroke="{col}" stroke-opacity="0.5"/>'
-    s += t(462 + wch / 2, y, why, 12.5, col, 600, "middle") + "</g>"
-s += "</g>\n"
-
-# right: briefing
-s += f'<g transform="translate(700 124)"><rect width="460" height="456" rx="14" fill="{CARD}" stroke="{LINE}" stroke-width="1.5"/>'
-s += f'<g opacity="1">{appear(3.6)}'
-s += t(24, 38, "Northshire Partnership NHS FT", 18, TEXT, 700) + t(24, 60, "Mental health trust  ·  Latest board paper 4 Nov 2026", 12.5, MUTED)
-for j, (label, val) in enumerate([("Priority rank", "1 of 47"), ("Signals", "6"), ("Papers read", "12")]):
-    x = 24 + j * 142
-    s += f'<rect x="{x}" y="78" width="128" height="62" rx="10" fill="{BG}" stroke="{LINE}"/>' + t(x + 14, 100, label, 11.5, MUTED) + t(x + 14, 128, val, 21, TEXT, 700)
-s += "</g>"
-s += f'<g opacity="1">{appear(4.6)}' + t(24, 172, "Timeline", 13, MUTED, 600)
-for r, (lab, col) in enumerate([("Signals", ORANGE), ("Workforce", BLUE), ("Finance", BLUE)]):
-    y = 194 + r * 24
-    s += t(132, y + 4, lab, 11.5, MUTED, 400, "end") + f'<line x1="144" y1="{y}" x2="436" y2="{y}" stroke="{LINE}"/>'
-    for c, size in enumerate([[0, 6, 0, 7], [6, 9, 7, 12], [4, 5, 8, 10]][r]):
-        if not size:
-            continue
-        cx = 176 + c * 76
-        s += (f'<path d="M{cx} {y - size} L{cx + size} {y} L{cx} {y + size} L{cx - size} {y} Z" fill="{col}"/>' if r == 0
-              else f'<circle cx="{cx}" cy="{y}" r="{size}" fill="{col}" fill-opacity="0.85"/>')
-for c, m in enumerate(["Aug", "Sep", "Oct", "Nov"]):
-    s += t(176 + c * 76, 272, m, 11, MUTED, 400, "middle")
-s += "</g>"
-s += f'<g opacity="1">{appear(5.8)}<rect x="24" y="292" width="412" height="140" rx="10" fill="{BG}" stroke="{LINE}"/>'
-s += f'<rect x="38" y="306" width="112" height="22" rx="11" fill="{BLUE}" fill-opacity="0.16" stroke="{BLUE}" stroke-opacity="0.5"/>' + t(94, 321, "Workforce", 12, BLUE, 600, "middle")
-s += f'<rect x="158" y="306" width="118" height="22" rx="11" fill="{VIOLET}" fill-opacity="0.16" stroke="{VIOLET}" stroke-opacity="0.5"/>' + t(217, 321, "vacancy rate  ×4", 12, VIOLET, 600, "middle")
-s += t(422, 321, "Open at page 87  ›", 12.5, BLUE, 600, "end")
-s += t(38, 353, f"…the <tspan font-weight=\"700\" fill=\"{ORANGE}\">vacancy rate</tspan> in community teams rose", 13.5, TEXT)
-s += t(38, 374, "this quarter. The Board asked for a plan to improve", 13.5, TEXT)
-s += t(38, 395, "recruitment and reduce temporary staffing…", 13.5, TEXT)
-s += t(38, 419, "Board of Directors, public papers, 4 Nov 2026", 11.5, MUTED) + "</g>"
-s += "</g>\n"
-s += t(600, 612, "Illustrative data. Organisation names and figures are made up for this picture.", 13, MUTED, 400, "middle")
-s += "</svg>\n"
-(OUT / "sample-output.svg").write_text(s)
 print("written")

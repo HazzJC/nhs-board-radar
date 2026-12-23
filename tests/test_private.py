@@ -59,6 +59,17 @@ def test_names_listed_words_and_copied_terms_are_caught(repo):
     assert "private/taxonomy.yaml: a private file" in private.problems(private.staged())
 
 
+def test_what_is_already_published_is_not_private(repo):
+    root, git = repo
+    (root / "private/taxonomy.yaml").write_text(MINE + "\n")
+    (root / "config/taxonomy.yaml").write_text(MINE)  # a private copy usually starts as the shared file
+    assert private.problems(private.in_folder())
+    git("add", ".")
+    git("commit", "-qm", "Shared themes")
+    git("update-ref", "refs/remotes/origin/HEAD", "HEAD")
+    assert private.problems(private.in_folder()) == []
+
+
 def test_a_push_is_checked_commit_by_commit(repo):
     root, git = repo
     git("add", ".")

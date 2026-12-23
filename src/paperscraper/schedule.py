@@ -100,6 +100,32 @@ def pid_file() -> Path:
     return settings.DATA_DIR / "dashboard-run.pid"
 
 
+def alive(pid: int) -> bool:
+    """Whether a process is still running. On Windows os.kill would end it, so ask the system instead."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)  # query limited information
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # still active
+    try:
+        # A finished run started from this dashboard still answers os.kill until its exit is collected.
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return False
+    except ChildProcessError:
+        pass  # started by an earlier dashboard, or already collected
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 @contextmanager
 def only_one():
     """Record this process where the dashboard looks for a run in progress. Raises RuntimeError if one is already going."""
@@ -108,12 +134,11 @@ def only_one():
         pid, age = int(f.read_text()), time.time() - f.stat().st_mtime
     except (OSError, ValueError):
         pid, age = None, 0
-    if pid and pid != os.getpid() and age < 12 * 3600 and sys.platform != "win32":  # an older file is a leftover
-        try:
-            os.kill(pid, 0)
-            raise RuntimeError("another collection is already running")
-        except (ProcessLookupError, PermissionError):  # finished, or the number now belongs to someone else's program
-            pass
+    mine = {os.getpid()}
+    if sys.platform == "win32":
+        mine.add(os.getppid())  # Python starts through a small launcher there, and that is the process the dashboard noted
+    if pid and pid not in mine and age < 12 * 3600 and alive(pid):  # an older file is a leftover
+        raise RuntimeError("another collection is already running")
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(str(os.getpid()))
     try:

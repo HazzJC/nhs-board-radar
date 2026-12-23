@@ -76,18 +76,29 @@ def _listed() -> tuple[list[str], set[str]]:
     return [w for w in lines if w and not w.startswith("allow:")], {w[6:].strip().lower() for w in lines if w.startswith("allow:")}
 
 
+def _published() -> dict:
+    """The shared themes file as it already is on the remote: what is in it is no longer private."""
+    done = subprocess.run(["git", "-C", str(settings.ROOT), "show", f"refs/remotes/origin/HEAD:{SHARED}"], check=False, capture_output=True)
+    return (yaml.safe_load(done.stdout) or {}) if done.returncode == 0 else {}
+
+
+def _named(raw: dict) -> list[str]:
+    """Theme and flag names. A one-word name such as "digital" is everyday language; a longer one is recognisably yours."""
+    names = [w for part in ("themes", "signals") for key, item in (raw.get(part) or {}).items() for w in (key, item.get("label") or "")]
+    return [w for w in names if re.search(r"[\s_]", w) and w not in _BUILT_IN]
+
+
 def rules() -> tuple[re.Pattern | None, set[str]]:
     """(anything that must not appear in any file, search terms that must not appear in the shared themes)."""
     own = settings.PRIVATE_DIR / "taxonomy.yaml"
     raw = yaml.safe_load(own.read_text()) if own.exists() else {}
     words, allowed = _listed()
-    for section in ("themes", "signals"):
-        for key, item in (raw.get(section) or {}).items():
-            # A one-word name such as "digital" is everyday language; a longer one is recognisably yours.
-            words += [w for w in (key, item.get("label") or "") if re.search(r"[\s_]", w) and w not in _BUILT_IN]
+    public = _published()
+    known = set(_named(public))
+    words += [w for w in _named(raw) if w not in known]
     words = [w for w in dict.fromkeys(words) if w.lower() not in allowed]
     found = re.compile("|".join(_phrase(w) for w in sorted(words, key=len, reverse=True)), re.IGNORECASE) if words else None
-    return found, _terms(raw) - allowed
+    return found, _terms(raw) - allowed - _terms(public)
 
 
 def problems(files: Iterable[tuple[str, str, bytes]]) -> list[str]:

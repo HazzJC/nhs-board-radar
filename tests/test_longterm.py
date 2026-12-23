@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import time
 from datetime import date, datetime, timedelta
 
@@ -133,9 +135,13 @@ def test_turning_the_schedule_on_and_off_only_touches_its_own_file(workspace, tm
 
 
 def test_two_collections_do_not_overlap(workspace):
-    schedule.pid_file().write_text(str(os.getppid()))
+    other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    schedule.pid_file().write_text(str(other.pid))
     with pytest.raises(RuntimeError), schedule.only_one():
         pass
+    other.communicate(b"\n")
+    assert not schedule.alive(other.pid)
+    schedule.pid_file().write_text(str(os.getpid()))
     old = time.time() - 13 * 3600
     os.utime(schedule.pid_file(), (old, old))  # left behind by a run that ended long ago
     with schedule.only_one():

@@ -1,6 +1,6 @@
 [project]
 name = "paperscraper"
-version = "0.1.0"
+version = "1.0.0"
 description = "Collects NHS board papers and other published documents, tags passages against a configurable taxonomy, and tracks each organisation over time."
 requires-python = ">=3.12"
 dependencies = [

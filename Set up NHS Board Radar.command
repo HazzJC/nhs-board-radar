@@ -1,11 +1,13 @@
 #!/bin/bash
-# Double-click this once on a new Mac. It installs everything NHS Board Radar needs, inside this folder
-# and your own user account. It does not need an administrator password and is safe to run again.
+# Installs everything NHS Board Radar needs, inside this folder and your own user account. The Start file runs
+# this by itself the first time. Double-click it to repair an installation; it is safe to run again and does
+# not need an administrator password.
 cd "$(dirname "$0")" || exit 1
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 stop() { echo; echo "SET-UP DID NOT FINISH: $1"; echo "Nothing is broken. Fix the point above and double-click this file again."; echo; read -r -p "Press Return to close this window. "; exit 1; }
 
 echo "Setting up NHS Board Radar in: $(pwd)"
+echo "This happens once and takes a few minutes. Lots of text will scroll past; that is normal."
 echo
 [ "$(uname)" = "Darwin" ] || stop "NHS Board Radar is built for a Mac."
 
@@ -28,7 +30,11 @@ echo "Step 4 of 4: checking the organisation list and the database"
 uv run papers registry sync || stop "The organisation list could not be loaded."
 uv run papers status >/dev/null 2>&1
 
+pwd > .venv/ready.txt
 echo
-echo "ALL DONE. To use NHS Board Radar, double-click 'Start NHS Board Radar.command'."
+echo "ALL DONE."
+echo
+[ -n "$NBR_FROM_START" ] && exit 0
+echo "To use NHS Board Radar, double-click 'Start NHS Board Radar.command'."
 echo
 read -r -p "Press Return to close this window. "

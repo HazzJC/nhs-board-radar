@@ -38,7 +38,7 @@ def _config_files() -> dict[str, Path]:
     """Name inside the backup -> file: the settings in use, and everything in the private folder."""
     used = {settings.ORGS_CSV, settings.SOURCES_YAML, settings.TAXONOMY_YAML, settings.DOCTYPES_YAML, settings.NATIONAL_YAML}
     own = [p for p in settings.PRIVATE_DIR.rglob("*") if p.is_file() and not {".git", "__pycache__"} & set(p.parts)]
-    return {f"config/{p.name}": p for p in used if p.exists() and p not in own} | {f"private/{p.relative_to(settings.PRIVATE_DIR)}": p for p in own}
+    return {f"config/{p.name}": p for p in used if p.exists() and p not in own} | {f"private/{p.relative_to(settings.PRIVATE_DIR).as_posix()}": p for p in own}
 
 
 def _ranking_days(db: Path) -> int:

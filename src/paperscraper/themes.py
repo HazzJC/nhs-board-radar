@@ -91,6 +91,17 @@ def _block(lines: list[str], key: str) -> tuple[int, int] | None:
     return None
 
 
+def _own_copy(path: Path) -> Path:
+    """The first change to the shared example goes into a copy in private/, which is then used instead. So an
+    update of the tool never overwrites your themes, and they are never published by accident."""
+    own = settings.PRIVATE_DIR / "taxonomy.yaml"
+    if path != settings.CONFIG_DIR / "taxonomy.yaml" or str(settings.PRIVATE_DIR) == "none" or own.exists():
+        return path
+    own.parent.mkdir(parents=True, exist_ok=True)
+    settings.TAXONOMY_YAML = own
+    return own
+
+
 def _write(path: Path, lines: list[str]) -> Path:
     text = "\n".join(lines).rstrip("\n") + "\n"
     Taxonomy(yaml.safe_load(text))  # raises if a pattern or the layout is wrong; nothing is written then
@@ -98,7 +109,7 @@ def _write(path: Path, lines: list[str]) -> Path:
     backups.mkdir(parents=True, exist_ok=True)
     backup = backups / f"taxonomy-{datetime.now():%Y%m%d-%H%M%S}.yaml"
     shutil.copy2(path, backup)
-    path.write_text(text)
+    _own_copy(path).write_text(text)
     pending_marker().parent.mkdir(parents=True, exist_ok=True)
     pending_marker().write_text(datetime.now().isoformat())
     return backup

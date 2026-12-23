@@ -1,0 +1,98 @@
+# Tests every change on Mac, Windows and Linux, builds the two downloads, and installs and opens each one on a
+# clean machine. Pushing a tag such as v1.0.0 also puts them in a draft release, to be checked and published by hand.
+name: Test and build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:  # a newer push replaces an unfinished check, but never a release being built
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gather the files, with uv included so nothing has to be installed first
+        shell: pwsh
+        run: |
+          python packaging/collect.py windows build/windows
+          New-Item -ItemType Directory build/windows/tools | Out-Null
+          Invoke-WebRequest https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip -OutFile uv.zip
+          Invoke-WebRequest https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip.sha256 -OutFile uv.sha256
+          if ((Get-FileHash uv.zip).Hash -ne ((Get-Content uv.sha256 -Raw).Trim() -split '\s+')[0]) { throw "uv does not match its published checksum" }
+          Expand-Archive uv.zip uv
+          Get-ChildItem uv -Recurse -Filter uv.exe | Copy-Item -Destination build/windows/tools
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & $iscc "/DVersion=$version" packaging\windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install it and open it, as a new user would
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $python = (Get-Command python).Source
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Python|uv|\.local' }) -join ';'
+          Start-Process dist\NHS-Board-Radar-Windows-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/LOG=install.log' -Wait
+          $app = "$env:LOCALAPPDATA\NHSBoardRadar"
+          foreach ($f in "$app\Start NHS Board Radar.bat", "$([Environment]::GetFolderPath('Desktop'))\NHS Board Radar.lnk") { if (-not (Test-Path $f)) { throw "missing: $f" } }
+          & $python packaging/open_and_check.py "$app"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/*.exe, if-no-files-found: error }
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the download
+        run: |
+          python3 packaging/collect.py mac "build/NHS Board Radar"
+          mkdir -p dist && cd build && zip -qry "../dist/NHS-Board-Radar-Mac.zip" "NHS Board Radar"
+      - name: Unzip it and open it, as a new user would
+        timeout-minutes: 15
+        run: |
+          mkdir "$HOME/new place" && unzip -q dist/NHS-Board-Radar-Mac.zip -d "$HOME/new place"
+          python3 packaging/open_and_check.py "$HOME/new place/NHS Board Radar"
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/*.zip, if-no-files-found: error }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --title "NHS Board Radar ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
