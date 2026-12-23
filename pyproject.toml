@@ -36,6 +36,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/paperscraper"]
 
+[tool.uv]
+# PyMuPDF asks for onnxruntime to run a page-layout model that formatted.py turns off. It has no version for Intel
+# Macs, which could not install the tool at all, so it is left out there.
+override-dependencies = ["onnxruntime ; sys_platform != 'darwin' or platform_machine != 'x86_64'"]
+
 [tool.ruff]
 line-length = 150
 
