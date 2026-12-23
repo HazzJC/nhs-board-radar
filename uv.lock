@@ -881,7 +881,7 @@ wheels = [
 
 [[package]]
 name = "paperscraper"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "altair" },
@@ -927,7 +927,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "sqlalchemy", specifier = ">=2.0" },
-    { name = "streamlit", specifier = ">=1.40" },
+    { name = "streamlit", specifier = ">=1.67" },
     { name = "truststore", specifier = ">=0.10.5" },
     { name = "typer", specifier = ">=0.12" },
 ]

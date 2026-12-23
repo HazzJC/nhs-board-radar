@@ -125,6 +125,23 @@ def against_peers(r: Reading, code: str, org_type: str, themes: list[str]) -> pd
     return out.sort_values("gap", ascending=False).reset_index(drop=True)
 
 
+def way(now: float, before: float) -> str:
+    """Whether a share is up, down or about the same: a small difference is not worth an arrow."""
+    if abs(now - before) < max(0.4, 0.07 * before):
+        return "same"
+    return "up" if now > before else "down"
+
+
+def times(share: float, typical: float) -> str:
+    """A share against the typical one, in words: "2.2x typical"."""
+    if typical < 0.1:
+        return "rarely mentioned" if share < 0.3 else "others rarely do"
+    if share < 0.05 * typical:
+        return "hardly mentioned"
+    ratio = share / typical
+    return "about typical" if 0.8 <= ratio <= 1.25 else f"{ratio:.1f}× typical"
+
+
 def pct(v: float) -> str:
     """A share as people read it: whole numbers from 10%, one decimal below, and never a misleading 0%."""
     if v == 0:
@@ -158,3 +175,20 @@ def trim(snippet: str, term: str, width: int = 170) -> str:
     if b < len(s):
         out = out.rsplit(" ", 1)[0] + " …"
     return out
+
+
+def clause(snippet: str, term: str, width: int = 170) -> str:
+    """The words around a term, from the start of the sentence or bullet point it is in where that is near enough to see."""
+    out = trim(snippet, term, width)
+    m = re.search(re.escape(term), out, re.IGNORECASE)
+    if not m:
+        return out
+    cut = max(out.rfind(mark, 0, m.start()) for mark in ("•", ". ", "; "))
+    return out[cut + 1 :].lstrip(" •.") if cut >= 0 else out
+
+
+def names(col: pd.Series) -> pd.Series:
+    """Short names, unless shortening would make two organisations look the same."""
+    s = col.map(short)
+    clash = pd.DataFrame({"s": s, "full": col}).groupby("s").full.transform("nunique") > 1
+    return s.where(~clash, col)

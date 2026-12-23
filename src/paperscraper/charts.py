@@ -2,37 +2,20 @@
 
 from __future__ import annotations
 
-import threading
-
 import altair as alt
 import pandas as pd
 
-from .tracking import pct, short
+from .tracking import pct
 
-SEQ = ["#dcebfc", "#9dc8f7", "#519ced", "#1f62c4", "#0e3d7e"]
-LIGHT = {"surface": "#ffffff", "ink": "#14233a", "soft": "#5b6b82", "grid": "#e8ecf1", "axis": "#c3ccd8", "empty": "#d5dbe3",
-         "main": "#257de0", "quiet": "#b4bfcd", "accent": "#f47230", "mid": "#f1f3f6", "seq": SEQ, "up": "#1f62c4", "down": "#c9402a"}
-DARK = LIGHT | {"surface": "#101722", "ink": "#e6ebf2", "soft": "#9aa8bb", "grid": "#222e3f", "axis": "#3a4a61", "empty": "#263245",
-                "main": "#4a95ea", "quiet": "#5d6d84", "accent": "#e76624", "mid": "#2b384b",
-                "seq": ["#1a2f4d", "#1b4d8a", "#2a74cc", "#6aabf1", "#cce3fd"], "up": "#4a95ea", "down": "#e2604a"}
+C = {"surface": "#ffffff", "card": "#ffffff", "ink": "#101426", "soft": "#5a6378", "grid": "#e8ecf3", "axis": "#c5ccd9", "empty": "#dfe3ea", "line": "#e6eaf1",
+     "main": "#2b5cff", "quiet": "#b3bccd", "same": "#8b96ad", "up": "#009b83", "down": "#f06a0a", "accent": "#f06a0a",
+     "violet": "#c0379f", "green": "#009b83", "blue": "#2b5cff", "orange": "#f06a0a",
+     "seq": ["#eaf0ff", "#cfdcff", "#8faeff", "#2b5cff", "#12217a"]}
 
 
-class _Colours(threading.local):
-    """The colours in use. Each open browser tab draws in its own thread, and one can be light and another dark."""
-
-    now = LIGHT
-
-    def __getitem__(self, name: str):
-        return self.now[name]
-
-
-C = _Colours()
-
-
-def use(dark: bool) -> None:
-    C.now = DARK if dark else LIGHT
+def use() -> None:
     alt.theme.register("board_radar", enable=True)(lambda: {"config": {
-        "font": "Figtree, sans-serif", "view": {"stroke": None}, "background": "transparent",
+        "font": "Bricolage Grotesque, sans-serif", "view": {"stroke": None}, "background": "transparent",
         "axis": {"gridColor": C["grid"], "domainColor": C["axis"], "ticks": False, "labelColor": C["soft"], "titleColor": C["soft"],
                  "labelFontSize": 12, "titleFontSize": 12, "titleFontWeight": 500, "labelPadding": 8},
         "legend": {"labelColor": C["soft"], "titleColor": C["soft"], "labelFontSize": 12, "titleFontSize": 12, "titleFontWeight": 500},
@@ -41,74 +24,55 @@ def use(dark: bool) -> None:
     }})
 
 
-def _names(col: pd.Series) -> pd.Series:
-    """Short names, unless shortening would make two organisations look the same."""
-    s = col.map(short)
-    clash = pd.DataFrame({"s": s, "full": col}).groupby("s").full.transform("nunique") > 1
-    return s.where(~clash, col)
-
-
-def bars(df: pd.DataFrame, name: str, value: str, pick: str | None = None, unit: str = "of pages") -> alt.LayerChart:
-    """Ranked bars with the figure at the tip."""
-    d = df.assign(row=_names(df[name]), figure=df[value].map(pct))
-    base = alt.Chart(d).encode(
-        y=alt.Y("row:N", sort=None, title=None, axis=alt.Axis(labelLimit=260, domain=False, labelColor=C["ink"])),
-        x=alt.X(f"{value}:Q", title=None, axis=None, scale=alt.Scale(domain=[0, max(float(d[value].max()) * 1.12, 0.1)])),
-        tooltip=[alt.Tooltip(name, title="Organisation"), alt.Tooltip("figure", title=unit.capitalize())])
-    marks = base.mark_bar(color=C["main"], size=14, cornerRadiusEnd=4)
-    if pick:
-        marks = marks.add_params(alt.selection_point(name="bar", fields=[pick]))
-    return alt.layer(marks, base.mark_text(align="left", dx=6, color=C["soft"]).encode(text="figure:N")).properties(height=27 * len(d) + 8)
-
-
 def trend(df: pd.DataFrame) -> alt.LayerChart:
-    """Share of pages by quarter. The number of organisations behind each point sits under its date."""
-    d = df.assign(when=[f"{q:%b} to {q + pd.DateOffset(months=2):%b %Y}" for q in df.quarter], figure=df.share.map(pct))
-    d["tick"] = [f"{w}|{n} organisations" for w, n in zip(d.when, d.orgs)]
+    """Share of pages by quarter, one line per `who`, each named at its end. The organisations behind each point
+    are counted under its date."""
+    d = df.assign(when=[f"{q:%b} to {q + pd.DateOffset(months=2):%b %Y}" for q in df.quarter], figure=df.share.map(pct)).sort_values("quarter")
+    n = d.groupby("when").orgs.max()
+    d["tick"] = [f"{w}|{n[w]} organisations" for w in d.when]
+    who = list(dict.fromkeys(d.who))
+    ticks = d.tick.drop_duplicates().tolist()
     base = alt.Chart(d).encode(
-        x=alt.X("tick:O", sort=None, title=None, axis=alt.Axis(labelAngle=0, labelExpr="split(datum.label, '|')", grid=False, labelLimit=170)),
+        x=alt.X("tick:O", sort=ticks, title=None, scale=alt.Scale(type="point", padding=0.35), axis=alt.Axis(labelAngle=0, labelExpr="split(datum.label, '|')", grid=False, labelLimit=170, domainColor=C["axis"])),
         y=alt.Y("share:Q", title=None, scale=alt.Scale(domainMin=0, nice=True), axis=alt.Axis(tickCount=4, labelExpr="datum.label + '%'", domain=False)),
-        tooltip=[alt.Tooltip("when", title="Meetings in"), alt.Tooltip("figure", title="Of pages"), alt.Tooltip("orgs", title="Organisations")])
-    ends = base.transform_window(n="row_number()").transform_joinaggregate(last="max(n)").transform_filter("datum.n == 1 || datum.n == datum.last")
-    return alt.layer(
-        base.mark_area(color=C["main"], opacity=0.1),
-        base.mark_line(color=C["main"], strokeWidth=2),
-        base.mark_point(filled=True, color=C["main"], size=80, opacity=1, stroke=C["surface"], strokeWidth=2),
-        ends.mark_text(dy=-15, fontWeight=600, fontSize=13).encode(text="figure:N")).properties(height=250)
+        color=alt.Color("who:N", scale=alt.Scale(domain=who, range=[C["main"], C["orange"], C["up"]][: len(who)]), legend=None),
+        tooltip=[alt.Tooltip("who", title="Who"), alt.Tooltip("when", title="Meetings in"), alt.Tooltip("figure", title="Share of pages"), alt.Tooltip("orgs", title="Organisations")])
+    layers = [base.mark_line(strokeWidth=3), base.mark_point(filled=True, size=95, opacity=1, stroke=C["card"], strokeWidth=2)]
+    if len(who) == 1:
+        fade = alt.Gradient(gradient="linear", stops=[alt.GradientStop(color=C["card"], offset=0), alt.GradientStop(color=C["main"], offset=1)], x1=1, x2=1, y1=1, y2=0)
+        layers.insert(0, base.mark_area(color=fade, opacity=0.3).encode(color=alt.value(fade)))
+    last = d.groupby("who", as_index=False).tail(1).assign(end=lambda x: x.figure if len(who) == 1 else x.who + "  " + x.figure)
+    first = d.groupby("who", as_index=False).head(1)
+    layers += [base.properties(data=last).mark_text(align="left", dx=12, fontWeight=600, fontSize=13).encode(text="end:N", color=alt.value(C["ink"])),
+               base.properties(data=first).mark_text(dy=-16, fontWeight=600, fontSize=13).encode(text="figure:N", color=alt.value(C["ink"]))]
+    return alt.layer(*layers).properties(height=280)
 
 
-def dumbbell(df: pd.DataFrame, before: str, after: str, names: tuple[str, str]) -> alt.LayerChart:
-    """One row per theme: a grey dot for the comparison, a coloured one for the figure that matters."""
-    order = df.label.tolist()
-    top = max(float(df[[before, after]].max().max()) * 1.05, 0.1)
-    x = alt.Scale(domain=[0, top])
-    y = alt.Y("label:N", sort=order, title=None, axis=alt.Axis(labelLimit=270, domain=False, labelColor=C["ink"], grid=False))
-    long = pd.concat([df.assign(which=names[0], v=df[before]), df.assign(which=names[1], v=df[after])])
-    long["figure"] = long.v.map(pct)
-    lines = alt.Chart(df).mark_rule(strokeWidth=3, color=C["quiet"], opacity=0.7).encode(y=y, x=alt.X(f"{before}:Q", scale=x), x2=f"{after}:Q")
-    dots = alt.Chart(long).mark_point(filled=True, size=115, opacity=1, stroke=C["surface"], strokeWidth=2).encode(
-        y=y, x=alt.X("v:Q", scale=x, title=None, axis=alt.Axis(tickCount=5, labelExpr="datum.label + '%'", domain=False)),
-        color=alt.Color("which:N", scale=alt.Scale(domain=list(names), range=[C["quiet"], C["main"]]), legend=None),
-        tooltip=[alt.Tooltip("label", title="Theme"), alt.Tooltip("which", title="Period or group"), alt.Tooltip("figure", title="Of pages")])
-    return alt.layer(lines, dots).properties(height=30 * len(df) + 20)
+ARROWS = {"up": "triangle-up", "down": "triangle-down", "same": "stroke"}
 
 
-def moves(df: pd.DataFrame, pick: list[str]) -> alt.LayerChart:
-    """Rises to the right, falls to the left, in percentage points."""
-    d = df.assign(row=_names(df.organisation) + "  ·  " + df.label, figure=[f"{v:+.0f}" for v in df.change],
-                  was=df.previous.map(pct), now=df.recent.map(pct), way=["Up" if v > 0 else "Down" for v in df.change])
-    top = float(d.change.abs().max()) * 1.5
+def compare(df: pd.DataFrame, pick: list[str], reference: str) -> alt.LayerChart:
+    """The dashboard's one way of comparing: a bar for now, a tick for what it is set against, and at the right
+    an arrow with the difference in words. Needs label, share, before, way (up, down or same) and note.
+    Names sit above their bars, so long ones are read in full and the bars keep the width."""
+    d = df.assign(figure=df.share.map(pct), was=df.before.map(pct), end=df[["share", "before"]].max(axis=1))
+    scale = alt.Scale(domain=[0, max(float(d.end.max()), 0.1)], range=[0, alt.ExprRef("max(width - 172, 40)")])
     base = alt.Chart(d).encode(
-        y=alt.Y("row:N", sort=None, title=None, axis=alt.Axis(labelLimit=330, domain=False, labelColor=C["ink"], grid=False)),
-        x=alt.X("change:Q", title=None, axis=alt.Axis(values=[0], labels=False, domain=False, gridColor=C["axis"]), scale=alt.Scale(domain=[-top, top])),
-        tooltip=[alt.Tooltip("organisation", title="Organisation"), alt.Tooltip("label", title="Theme"), alt.Tooltip("was", title="3 months before"),
-                 alt.Tooltip("now", title="Last 3 months")])
-    marks = base.mark_bar(size=14, cornerRadiusEnd=4).encode(
-        color=alt.Color("way:N", scale=alt.Scale(domain=["Up", "Down"], range=[C["up"], C["down"]]), legend=None)).add_params(
-        alt.selection_point(name="move", fields=pick))
-    up = base.transform_filter("datum.change > 0").mark_text(align="left", dx=6, color=C["soft"]).encode(text="figure:N")
-    down = base.transform_filter("datum.change <= 0").mark_text(align="right", dx=-6, color=C["soft"]).encode(text="figure:N")
-    return alt.layer(marks, up, down).properties(height=27 * len(d) + 8)
+        y=alt.Y("label:N", sort=d.label.tolist(), title=None, axis=None),
+        tooltip=[alt.Tooltip("label", title="Theme"), alt.Tooltip("figure", title="Share of pages"), alt.Tooltip("was", title=reference), alt.Tooltip("note", title="Difference")])
+    ways = alt.Scale(domain=["up", "down", "same"], range=[C["up"], C["down"], C["soft"]])
+    low = {"yOffset": 7}  # everything but the name sits in the lower half of the row
+    return alt.layer(
+        base.mark_text(align="left", baseline="middle", dy=-12, fontSize=13, color=C["ink"]).encode(x=alt.value(0), text="label:N"),
+        base.mark_bar(size=13, cornerRadiusEnd=4, color=C["main"], **low).encode(x=alt.X("share:Q", title=None, axis=None, scale=scale)).add_params(
+            alt.selection_point(name="row", fields=pick)),
+        base.mark_tick(size=21, thickness=3, color=C["ink"], opacity=0.75, **low).encode(x=alt.X("before:Q", scale=scale)),
+        base.mark_text(align="left", dx=9, fontSize=13, fontWeight=600, color=C["ink"], **low).encode(x=alt.X("end:Q", scale=scale), text="figure:N"),
+        base.mark_point(filled=True, size=80, opacity=1, xOffset=-112, **low).encode(
+            x=alt.value(alt.expr("width")), color=alt.Color("way:N", scale=ways, legend=None),
+            shape=alt.Shape("way:N", scale=alt.Scale(domain=list(ARROWS), range=list(ARROWS.values())), legend=None)),
+        base.mark_text(align="left", dx=-99, fontSize=12.5, color=C["soft"], **low).encode(x=alt.value(alt.expr("width")), text="note:N"),
+    ).properties(height=50 * len(d))
 
 
 def strip(df: pd.DataFrame, order: list[str], flags: pd.DataFrame) -> alt.LayerChart:
@@ -119,20 +83,17 @@ def strip(df: pd.DataFrame, order: list[str], flags: pd.DataFrame) -> alt.LayerC
     f = flags[flags.meeting_date.isin(meetings)].assign(col=lambda x: x.meeting_date.map(name), label="Signals raised")
     rows, cols = ["Signals raised", *order], [name[m] for m in meetings]
     x = alt.X("col:O", sort=cols, title=None, scale=alt.Scale(domain=cols, paddingInner=0.04),
-              axis=alt.Axis(orient="top", labelAngle=0, labelExpr="split(datum.label, '|')", domain=False, grid=False))
+              axis=alt.Axis(orient="top", labelAngle=0, labelExpr="split(datum.label, '|')", domain=False, grid=False, labelColor=C["ink"]))
     y = alt.Y("label:N", sort=rows, title=None, scale=alt.Scale(domain=rows, paddingInner=0.1), axis=alt.Axis(labelLimit=280, domain=False, grid=False, labelColor=C["ink"]))
     top = max(float(d.share.max()) if len(d) else 1, 1)
     tip = [alt.Tooltip("label", title="Theme"), alt.Tooltip("meeting_date:T", title="Meeting", format="%-d %b %Y"), alt.Tooltip("figure", title="Of pages")]
     cell = alt.Chart(d).encode(x=x, y=y, tooltip=tip)
-    dark_mode = C["surface"] == DARK["surface"]
-    on_dark, on_light = ("#0b1f3a", "#e6ebf2") if dark_mode else ("#ffffff", "#14233a")
-    size = {"width": alt.Step(150)} if len(cols) <= 5 else {}  # a few meetings should not be stretched into slabs
     return alt.layer(
         cell.mark_rect(cornerRadius=4).encode(color=alt.Color("share:Q", scale=alt.Scale(range=C["seq"], domain=[0, top]), legend=None)),
-        cell.mark_text(fontSize=12).encode(text="figure:N", color=alt.condition(alt.datum.share > top * 0.55, alt.value(on_dark), alt.value(on_light))),
+        cell.mark_text(fontSize=12).encode(text="figure:N", color=alt.condition(alt.datum.share > top * 0.55, alt.value("#ffffff"), alt.value(C["ink"]))),
         alt.Chart(f).mark_point(filled=True, size=420, color=C["accent"], opacity=1).encode(x=x, y=y, tooltip=[alt.Tooltip("n", title="Signals"), alt.Tooltip("what", title="Including")]),
         alt.Chart(f).mark_text(fontSize=12, fontWeight=700, color="#ffffff").encode(x=x, y=y, text="n:N"),
-    ).properties(height=33 * len(rows) + 40, **size)
+    ).properties(height=33 * len(rows) + 40)
 
 
 def heat(df: pd.DataFrame, rows: list[str], cols: list[str]) -> alt.Chart:
@@ -146,20 +107,6 @@ def heat(df: pd.DataFrame, rows: list[str], cols: list[str]) -> alt.Chart:
                         legend=alt.Legend(title="Share of pages", orient="bottom", gradientLength=220, gradientThickness=10, labelExpr="datum.label + '%'")),
         tooltip=[alt.Tooltip("organisation", title="Organisation"), alt.Tooltip("label", title="Theme"), alt.Tooltip("figure", title="Of pages")],
     ).add_params(alt.selection_point(name="cell", fields=["ods_code", "theme"])).properties(height=230 + 27 * len(rows))  # the slanted names take the first part
-
-
-def england(feats: list[dict], title: str, height: int, suffix: str = "", change: bool = False) -> alt.Chart:
-    """The map of integrated care boards, shaded light to dark, or blue for up and red for down."""
-    if change:
-        top = max([abs(f["value"]) for f in feats if f["value"] is not None], default=1) or 1
-        scale = alt.Scale(range=[C["down"], C["mid"], C["up"]], domain=[-top, 0, top], interpolate="rgb")
-    else:
-        scale = alt.Scale(range=C["seq"])
-    legend = alt.Legend(title=title, orient="top-left", gradientLength=120, gradientThickness=9, labelExpr=f"datum.label + '{suffix}'", tickCount=3)
-    return alt.Chart(alt.Data(values=feats)).mark_geoshape(stroke=C["surface"], strokeWidth=1.2, invalid=None).encode(
-        color=alt.Color("value:Q", scale=scale, legend=legend),
-        tooltip=[alt.Tooltip("organisation:N", title="Board"), alt.Tooltip("shown:N", title=title)],
-    ).project(type="mercator").add_params(alt.selection_point(name="area", fields=["ods_code"])).properties(height=height)
 
 
 def figures(df: pd.DataFrame, typical: str) -> alt.FacetChart:

@@ -12,8 +12,8 @@ of NHS England, NHS trusts and integrated care boards. It claims no rights over 
   https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
 - Board papers and other documents published by individual NHS organisations remain the copyright of
   those organisations. They are not distributed with this software.
-- dashboard/static/figtree.woff2: the Figtree typeface, Copyright 2022 The Figtree Project Authors, under the SIL Open
-  Font License 1.1 (see dashboard/static/figtree-LICENSE.txt).
+- dashboard/static/bricolage.woff2: the Bricolage Grotesque typeface, Copyright 2022 The Bricolage Grotesque Project
+  Authors, under the SIL Open Font License 1.1 (see dashboard/static/bricolage-LICENSE.txt).
 - config/geo/icb-2026.geojson: Integrated Care Boards (April 2026) boundaries. Source: Office for National
   Statistics licensed under the Open Government Licence v3.0. Contains OS data (c) Crown copyright and
   database right 2026.

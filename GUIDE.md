@@ -68,21 +68,32 @@ few minutes. On a Mac you can switch on **Every week, by itself** on the same ta
 
 **The pages.**
 
-| Group | Page | What it is for |
-|---|---|---|
-| Briefing | This week | What is new, who to look at first with the words that put them there, and which topics are growing |
-| Briefing | Signals | Every flag the rules have raised, such as a product you follow being named in a paper |
-| Explore | Organisations | A briefing on one organisation: why now, how it compares, each meeting, the evidence, national figures and its papers |
-| Explore | Map | Any theme across England's integrated care boards, now or as a change over three months |
-| Explore | Themes | One theme across everyone, or all themes as a grid |
-| Explore | Search | Search every page of every paper, and see who mentions it most |
-| Upkeep | Export | One row per organisation, as a spreadsheet for the CRM |
-| Upkeep | Coverage and health | Which organisations are being collected properly |
-| Upkeep | Manage | Fix failures, edit themes and organisations, start a collection, save space |
+| Page | What it is for |
+|---|---|
+| This week | What is new, who to look at first with the words that put them there, and which topics are growing |
+| Worklist | Everyone in order of priority, with the reasons. Narrow it, sort it, and choose a name to see more beside the list |
+| Map | Priority, or any theme, across England's integrated care boards, now or as a change over three months. Choose an area or a name to see why |
+| Organisations | A briefing on one organisation: why now, how it compares, each meeting, the evidence, national figures and its papers |
+| Themes | Every theme at a glance with its trend, one theme in detail, or organisations side by side |
+| Signals | Every flag the rules have raised, such as a product you follow being named in a paper |
+| Search | Search every page of every paper, and see who mentions it most |
+| More: Export | One row per organisation, as a spreadsheet for the CRM |
+| More: Coverage and health | Which organisations are being collected properly |
+| More: Manage | Fix failures, edit themes and organisations, start a collection, save space |
 
-Ticking a row in a table, or clicking a cell, bar or map area in a chart, opens that organisation.
-The three filters in the left-hand panel (organisation type, period, documents counted) apply to
-every page.
+Click almost anything to go further: a card, a name, a bar, a map area, or the tick box beside a row in a table.
+The filters button at the top right (organisation type, period, documents counted) appears on the pages they affect.
+Search and Signals ignore the last one.
+
+**Reading the charts.** Most use the same marks:
+
+- a **blue bar** is the share of pages now, and the **upright line** is what it is compared with: three months ago, the meeting before, or the
+  middle of all similar organisations
+- a **teal arrow up** means higher and an **orange arrow down** means lower; no arrow means about the same
+- on the maps, **darker** means more, or **teal** and **orange** for up and down when showing change; pale grey means too few pages to say
+- labels are coloured by the kind of signal: **magenta** for names you follow, **teal** for openings, **blue** for changes and **orange** for pressures
+
+Hover over anything for its figures.
 
 **Reading the numbers.** Charts and maps show the *share of pages* that mention a theme at least once: 9% means nine
 pages in every hundred. A long pack and a short one can be compared, so a rise means boards are writing about it more,
@@ -331,9 +342,10 @@ Start NHS Board Radar.command    runs the dashboard on localhost:8501, setting u
 packaging/                    the Windows installer, the Mac download and the check that opens them
 config/                       what to track: organisations, listing pages, themes, document types, national datasets
 src/paperscraper/charts.py    the dashboard's charts and their colours
+src/paperscraper/drawing.py   the map and the small trend lines
 src/paperscraper/tracking.py  share of pages by theme, over time and against other organisations
 src/paperscraper/             the tool: one module per stage (discover, http, extract, analyse, signals, priority, digest ...)
-dashboard/app.py              the dashboard, one function per page (font and logo in dashboard/static, colours in .streamlit/config.toml)
+dashboard/app.py              the dashboard, one function per page (its look, font and logo are in dashboard/static, its base colours in .streamlit/config.toml)
 tests/                        pytest; no test touches the network
 data/                         everything collected; not in git
 ```

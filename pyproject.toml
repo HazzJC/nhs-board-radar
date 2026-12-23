@@ -1,6 +1,6 @@
 [project]
 name = "paperscraper"
-version = "1.1.0"
+version = "1.2.0"
 description = "Collects NHS board papers and other published documents, tags passages against a configurable taxonomy, and tracks each organisation over time."
 requires-python = ">=3.12"
 dependencies = [
@@ -15,7 +15,7 @@ dependencies = [
     "typer>=0.12",
     "pyyaml>=6",
     "python-dotenv>=1",
-    "streamlit>=1.40",
+    "streamlit>=1.67",
     "altair>=5",
     "pandas>=2",
     "truststore>=0.10.5",

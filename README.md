@@ -24,9 +24,11 @@ A one-page view of any trust or ICB showing why it stands out, which topics its 
 **Priority rankings**  
 Every organisation ranked by how frequently its board discusses your topics, whether that attention is rising or falling, and any notable changes flagged by the tool.
 
-<p><img src="docs/images/week.png" alt="This week page: counts of new papers and signals, the organisations to start with, each with its score, reasons and a quote, beside a map of England" width="100%"></p>
+<p><img src="docs/images/week.png" alt="This week page: the organisation to look at first with its score and a quote, the fastest growing topic, new signals, a map of England, and ranked lists of organisations, topics and changes" width="100%"></p>
 
-<p><img src="docs/images/changes.png" alt="Two charts of what boards are talking about more and less: each topic for a typical board over the last three months against the three before, and the biggest changes at single organisations" width="100%"></p>
+<p><img src="docs/images/worklist.png" alt="Worklist page: every organisation in order with its score, the reasons it is there and how far it has moved, beside a summary of the one chosen" width="100%"></p>
+
+<p><img src="docs/images/topics.png" alt="Themes page: a card for each topic with its share of pages, whether it is rising, steady or falling, and its trend" width="100%"></p>
 
 **Full-text search across every paper**  
 Search for any phrase and read the exact context boards have written. One click opens the original PDF at that page.
@@ -36,7 +38,7 @@ Search for any phrase and read the exact context boards have written. One click 
 **National map**  
 A map of England's ICBs showing where a topic is getting the most attention regionally.
 
-<p><img src="docs/images/map.png" alt="Map of England's integrated care boards shaded by the share of pages that mention data and technology, beside a ranked list" width="100%"></p>
+<p><img src="docs/images/map.png" alt="Map of England's integrated care boards shaded by the share of pages that mention data and technology, between a ranked list and a summary of the board chosen" width="100%"></p>
 
 *(Note: The screenshots above use real board papers, but the organisation names are invented, some quotes have been swapped between papers, and the map figures have been shuffled between areas. Do not read them as findings about any real NHS organisation.)*
 

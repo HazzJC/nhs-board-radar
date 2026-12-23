@@ -70,3 +70,24 @@ def by_organisation(engine, typed: str, since: str = "0000-01-01", org_type: str
         return df.sort_values("pages", ascending=False).reset_index(drop=True)
 
     return _tolerant(run, typed)
+
+
+def by_quarter(engine, typed: str, org_type: str | None = None) -> pd.DataFrame:
+    """The share of dated pages matching in each quarter, and how many organisations it rests on."""
+    def run(query: str) -> pd.DataFrame:
+        params = {"t": query, "s": "0000-01-01", "type": org_type}
+        with engine.connect() as c:
+            found = c.execute(text(f"SELECT d.meeting_date, COUNT(*) {_FROM} AND d.meeting_date IS NOT NULL GROUP BY d.meeting_date"), params).all()
+            read = c.execute(text("""SELECT d.meeting_date, d.ods_code, SUM(d.page_count) FROM documents d JOIN organisations o ON o.ods_code = d.ods_code
+                                     WHERE d.status = 'analysed' AND d.meeting_date IS NOT NULL AND (:type IS NULL OR o.org_type = :type)
+                                     GROUP BY d.meeting_date, d.ods_code"""), {"type": org_type}).all()
+        def quarter(rows: list, cols: list[str]) -> pd.DataFrame:
+            return pd.DataFrame(rows, columns=cols).assign(quarter=lambda x: pd.to_datetime(x.day).dt.to_period("Q").dt.start_time)
+
+        whole = quarter(read, ["day", "ods_code", "read"]).groupby("quarter").agg(read=("read", "sum"), orgs=("ods_code", "nunique"))
+        hits = quarter(found, ["day", "pages"]).groupby("quarter").pages.sum()
+        out = whole.assign(pages=hits).fillna({"pages": 0}).reset_index()
+        out["share"] = 100 * out.pages / out["read"].where(out["read"] > 0)
+        return out.dropna(subset=["share"])
+
+    return _tolerant(run, typed)

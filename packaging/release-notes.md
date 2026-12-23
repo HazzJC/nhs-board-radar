@@ -1,13 +1,14 @@
 Search the board papers of NHS trusts and integrated care boards in one place. Free, no coding, and it runs on your own computer.
 
-**New in 1.1**
-- A redesigned dashboard: the organisations to start with, why, and what their papers actually say, on the first page.
-- Charts and maps now show the share of pages that mention a topic, so long and short papers compare fairly.
-- A page for the map, with a view of what has changed over three months.
-- Search shows who mentions a phrase most. Dark mode, and a layout that fits narrow windows.
+**New in 1.2**
+- A new design throughout. The first page is a scoreboard: who to look at first, what is growing, and what has changed.
+- A worklist of every organisation in order of priority, with the reasons, that you can search, sort and narrow.
+- A map with a ranked list on one side and a summary of whichever board or trust you choose on the other.
+- It now installs on older Macs with an Intel processor, which 1.0 and 1.1 did not.
+- It always opens in light colours. The dark version has gone.
 
-**Already using 1.0?** On Windows, open the new installer: it keeps your papers and topics. On a Mac, copy the `data` and `private` folders from
-the old folder into the new one.
+**Already using an earlier version?** On Windows, open the new installer: it keeps your papers and topics. On a Mac, copy the `data` and
+`private` folders from the old folder into the new one.
 
 | Your computer | Download | Then |
 |---|---|---|
